@@ -78,9 +78,12 @@ async function resolveCashAccount(
 
 /**
  * "shopee" = Saldo Shopee (saldo ShopeePay petugas dari transferan owner). Tidak menulis baris buku kas: uangnya
- * sudah tercatat sebagai pengeluaran di rekening bank saat owner mentransfer, jadi mencatatnya lagi = hitung ganda.
+ * sudah masuk laporan lewat rekening "Dompet Pengadaan" (trigger database, migrasi 348); transfer owner ke dompet
+ * sendiri netral (Wealth Transfer).
+ * "rekening" = dibayar owner langsung ke supplier dari rekening bank: bebannya sudah ada di rekening koran, jadi nota
+ * ini hanya mencatat barang masuk — tanpa buku kas dan tanpa memotong dompet.
  */
-export type MoneySource = "pengadaan" | "laci" | "shopee";
+export type MoneySource = "pengadaan" | "laci" | "shopee" | "rekening";
 
 /** Akses seseorang ke form nota di satu cabang. */
 interface PurchaseAuth {
@@ -623,15 +626,15 @@ async function createPurchaseImpl(
   input: CreatePurchaseInput,
   ctx: { rollback?: () => Promise<void> }
 ): Promise<ActionResult<{ id: string; total: number; flagged: number; newBrands?: { materialId: string; id: string; name: string }[] }>> {
-  if (input.moneySource !== "pengadaan" && input.moneySource !== "laci" && input.moneySource !== "shopee")
+  if (!["pengadaan", "laci", "shopee", "rekening"].includes(input.moneySource))
     return { ok: false, error: "Pilih sumber uangnya dulu" };
   const access = await authorizePurchaseAccess(input.businessUnit);
   if (!access.ok) return { ok: false, error: access.error };
   const { auth } = access;
   const gate = { userId: auth.userId };
-  if ((input.moneySource === "pengadaan" || input.moneySource === "shopee") && !auth.isStaff)
+  if (input.moneySource !== "laci" && !auth.isStaff)
     return { ok: false, error: "Forbidden" };
-  const writeLedger = input.moneySource !== "shopee";
+  const writeLedger = input.moneySource === "pengadaan" || input.moneySource === "laci";
   if (input.moneySource === "laci" && auth.drawer.state === "unknown")
     return {
       ok: false,
@@ -1504,11 +1507,14 @@ export async function listPurchases(
         canDelete: isAdmin || (createdBy === userId && sameDay),
         canEdit: isAdmin || (createdBy === userId && sameDay),
         // Nota Saldo Shopee tidak punya baris buku kas yang bisa dibalik: koreksinya hapus lalu catat ulang.
-        canChangeSource: h.money_source !== "shopee" && (isAdmin || (createdBy === userId && sameDay)),
+        canChangeSource: (h.money_source === "pengadaan" || h.money_source === "laci") && (isAdmin || (createdBy === userId && sameDay)),
         canAuditEdit: h.money_source !== "laci",
         auditedAt: (h.audited_at as string | null) ?? null,
         auditedByName: h.audited_by ? names.get(h.audited_by as string) ?? null : null,
-        moneySource: h.money_source === "laci" ? "laci" : h.money_source === "shopee" ? "shopee" : "pengadaan",
+        moneySource:
+          h.money_source === "laci" || h.money_source === "shopee" || h.money_source === "rekening"
+            ? h.money_source
+            : "pengadaan",
         lines: byPurchase.get(h.id as string) ?? [],
       };
     }),
@@ -1710,8 +1716,8 @@ export async function updatePurchaseMoneySource(input: { id: string; newSource: 
   const h = head as Record<string, unknown> | null;
   if (!h) return { ok: false, error: "Nota tidak ditemukan" };
   if (h.money_source === input.newSource) return { ok: true };
-  if (h.money_source === "shopee")
-    return { ok: false, error: `Nota ${walletLabel(h.business_unit as string)} tidak bisa dipindah sumbernya — hapus lalu catat ulang` };
+  if (h.money_source === "shopee" || h.money_source === "rekening")
+    return { ok: false, error: "Nota ini tidak bisa dipindah sumbernya — hapus lalu catat ulang" };
 
   const access = await authorizePurchaseAccess(h.business_unit as string);
   if (!access.ok) return { ok: false, error: access.error };

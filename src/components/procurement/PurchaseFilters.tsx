@@ -37,18 +37,19 @@ export function PurchaseFilters({
   resetHref: string;
 }) {
   const active = hasActiveFilter(values);
-  const summary = [
-    values.category ? (expenseCategory(values.category)?.label ?? values.category) : null,
-    values.from || values.to ? `${values.from ? short(values.from) : "awal"}–${values.to ? short(values.to) : "kini"}` : null,
-    values.source ? (values.source === "shopee" ? walletLabel(brand) : values.source === "laci" ? "Uang laci" : "Uang pengadaan") : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const sources: { value: MoneySource; label: string }[] = [
     { value: "pengadaan", label: "Uang pengadaan" },
     { value: "laci", label: "Uang laci" },
     { value: "shopee", label: walletLabel(brand) },
+    { value: "rekening", label: "Dibayar owner" },
   ];
+  const summary = [
+    values.category ? (expenseCategory(values.category)?.label ?? values.category) : null,
+    values.from || values.to ? `${values.from ? short(values.from) : "awal"}–${values.to ? short(values.to) : "kini"}` : null,
+    sources.find((s) => s.value === values.source)?.label ?? null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <details open={active} className="group rounded-xl border border-border bg-card">
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">

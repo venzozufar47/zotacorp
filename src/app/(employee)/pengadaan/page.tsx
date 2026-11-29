@@ -230,7 +230,7 @@ function parseFilters(p: { dari?: string; sampai?: string; kat?: string; sumber?
   if (from && to && from > to) [from, to] = [to, from];
   const category = p.kat && EXPENSE_CATEGORY_VALUES.includes(p.kat) ? p.kat : "";
   const source: PurchaseFilterValues["source"] =
-    p.sumber === "pengadaan" || p.sumber === "laci" || p.sumber === "shopee" ? p.sumber : "";
+    p.sumber === "pengadaan" || p.sumber === "laci" || p.sumber === "shopee" || p.sumber === "rekening" ? p.sumber : "";
   return { from, to, category, source };
 }
 

@@ -14,6 +14,7 @@ import {
   PackagePlus,
   Plus,
   ReceiptText,
+  Building2,
   Search,
   Trash2,
   ShoppingBag,
@@ -251,7 +252,7 @@ export function PurchaseForm({
 
   /** Ganti sumber uang. Foto yang diambil dari galeri hanya berlaku untuk Saldo Shopee/Seabank, jadi dibuang bila sumbernya pindah. */
   function chooseSource(next: MoneySource) {
-    if (fromGallery && next !== "shopee") {
+    if (fromGallery && next !== "shopee" && next !== "rekening") {
       if (receiptPath) void discardPurchaseReceipt({ businessUnit, path: receiptPath });
       if (receiptPreview?.startsWith("blob:")) URL.revokeObjectURL(receiptPreview);
       setReceiptPath(null);
@@ -264,7 +265,7 @@ export function PurchaseForm({
 
   async function onPickFile(file: File | null, viaGallery = false) {
     if (!file) return;
-    if (viaGallery && source !== "shopee") return void toast.error(`Galeri hanya untuk belanja lewat ${walletLabel(businessUnit)}. Ambil foto langsung.`);
+    if (viaGallery && source !== "shopee" && source !== "rekening") return void toast.error(`Galeri hanya untuk belanja lewat ${walletLabel(businessUnit)}. Ambil foto langsung.`);
     setUploading(true);
     try {
       const small = await compressImageStrict(file, { maxDim: MAX_EDGE_DOCUMENT });
@@ -388,7 +389,9 @@ export function PurchaseForm({
           <h2 className="font-display text-lg font-semibold">Nota tersimpan</h2>
           <p className="text-sm text-muted-foreground">
             {formatRp(done.total)} · {done.lines} baris —{" "}
-            {done.source === "shopee"
+            {done.source === "rekening"
+              ? "tidak memotong saldo apa pun; stok bahan bertambah."
+              : done.source === "shopee"
               ? `mengurangi ${walletLabel(businessUnit)} dan (untuk bahan) menambah stok.`
               : done.source === "laci"
                 ? "sudah masuk buku kas dan mengurangi kas laci shift ini."
@@ -462,6 +465,14 @@ export function PurchaseForm({
           disabledReason="Hanya untuk petugas pengadaan"
           onClick={() => chooseSource("shopee")}
         />
+        <SourceCard
+          icon={<Building2 size={18} />}
+          title="Dibayar owner"
+          desc="Owner transfer langsung ke supplier, kamu hanya catat barangnya"
+          disabled={!access.pengadaan}
+          disabledReason="Hanya untuk petugas pengadaan"
+          onClick={() => chooseSource("rekening")}
+        />
         <p className="text-xs text-muted-foreground">
           Salah memilih membuat kas laci tidak cocok. Ragu? Tanya: uangnya diambil dari laci kasir?
         </p>
@@ -492,7 +503,10 @@ export function PurchaseForm({
       {access.pengadaan && (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-xs">
           <span>
-            Sumber uang: <b>{source === "laci" ? "Uang laci kasir" : source === "shopee" ? walletLabel(businessUnit) : "Uang pengadaan"}</b>
+            Sumber uang:{" "}
+            <b>
+              {source === "laci" ? "Uang laci kasir" : source === "shopee" ? walletLabel(businessUnit) : source === "rekening" ? "Dibayar owner" : "Uang pengadaan"}
+            </b>
           </span>
           <button
             type="button"
@@ -541,7 +555,7 @@ export function PurchaseForm({
               >
                 {uploading ? "Mengunggah…" : "Foto ulang"}
               </button>
-              {source === "shopee" && (
+              {(source === "shopee" || source === "rekening") && (
                 <button
                   type="button"
                   onClick={() => galleryRef.current?.click()}
@@ -555,7 +569,7 @@ export function PurchaseForm({
           </div>
         ) : (
           <div className="space-y-2 rounded-xl border border-dashed border-border bg-card p-3">
-            <div className={cn("grid gap-2", source === "shopee" ? "grid-cols-2" : "grid-cols-1")}>
+            <div className={cn("grid gap-2", source === "shopee" || source === "rekening" ? "grid-cols-2" : "grid-cols-1")}>
               <button
                 type="button"
                 onClick={() => cameraRef.current?.click()}
@@ -565,7 +579,7 @@ export function PurchaseForm({
                 {uploading ? <Loader2 size={20} className="animate-spin" /> : <Camera size={20} />}
                 <span className="text-sm font-semibold">{uploading ? "Mengunggah…" : "Ambil foto"}</span>
               </button>
-              {source === "shopee" && (
+              {(source === "shopee" || source === "rekening") && (
                 <button
                   type="button"
                   onClick={() => galleryRef.current?.click()}

@@ -196,7 +196,7 @@ function PurchaseCard({ p, admin, highlightCategory }: { p: PurchaseView; admin:
           </p>
           <p className="truncate text-[11.5px] text-muted-foreground">
             {admin ? `${p.businessUnit.replace("Haengbocake ", "")} · ` : ""}
-            {p.moneySource === "pengadaan" ? "Uang pengadaan · " : p.moneySource === "laci" ? "Uang laci · " : p.moneySource === "shopee" ? `${walletLabel(p.businessUnit)} · ` : ""}
+            {p.moneySource === "pengadaan" ? "Uang pengadaan · " : p.moneySource === "laci" ? "Uang laci · " : p.moneySource === "shopee" ? `${walletLabel(p.businessUnit)} · ` : p.moneySource === "rekening" ? "Dibayar owner · " : ""}
             {p.purchaseTime ? `${p.purchaseTime} · ` : ""}
             {p.createdByName ?? "—"} · {p.lines.length} baris
             {inTransit > 0 && <span className="font-semibold text-foreground"> · {inTransit} belum tiba</span>}
