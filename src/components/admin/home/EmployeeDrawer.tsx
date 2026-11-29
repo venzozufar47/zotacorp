@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -104,6 +104,19 @@ export function EmployeeDrawer({
   const [actingId, setActingId] = useState<string | null>(null);
   /** Item whose rejection reason is being typed in the pop-up. */
   const [rejecting, setRejecting] = useState<EmployeeApproval | null>(null);
+  // Halaman di belakang panel berat dirender; muat ulang sekali saat panel ditutup / ganti orang, bukan tiap keputusan.
+  const needsRefresh = useRef(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = !!subject;
+    return () => {
+      isOpen.current = false;
+      if (needsRefresh.current) {
+        needsRefresh.current = false;
+        router.refresh();
+      }
+    };
+  }, [subject, router]);
   useEffect(() => {
     if (!subject) {
       setData(null);
@@ -150,10 +163,10 @@ export function EmployeeDrawer({
       }
       setRejecting(null);
       toast.success(decision === "approved" ? "Disetujui" : "Ditolak");
-      // Optimistically drop the resolved item; refresh so the Home inbox
-      // count + list re-render from the server.
+      // Item langsung hilang; inbox di halaman belakang menyusul saat panel ditutup.
       setApprovals((prev) => prev.filter((x) => x.id !== item.id));
-      router.refresh();
+      if (isOpen.current) needsRefresh.current = true;
+      else router.refresh();
     } finally {
       setActingId(null);
     }

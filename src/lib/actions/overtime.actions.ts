@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 
@@ -115,7 +114,8 @@ export async function reviewOvertimeRequest(
     return { error: logError.message };
   }
 
-  revalidatePath("/admin/attendance");
+  // Tanpa revalidatePath: itu membuat respons action ikut merender ulang halaman yang sedang dibuka, sehingga tombol
+  // menunggu lama. Semua pemanggil memuat ulang sendiri.
   return {};
 }
 

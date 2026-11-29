@@ -903,8 +903,7 @@ export async function reviewLateProof(
 
   if (error) return { error: error.message };
 
-  revalidatePath("/admin/attendance");
-  revalidatePath("/attendance");
+  // Tanpa revalidatePath, sama alasannya dengan reviewOvertimeRequest: pemanggil memuat ulang sendiri.
   return {};
 }
 
