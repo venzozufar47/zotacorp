@@ -235,7 +235,8 @@ export function receiptDataFromSummary(
   cfg: ReceiptConfig
 ): ReceiptData {
   const method: ReceiptMethod =
-    s.paymentMethod === "admin" ? "admin" : s.paymentMethod;
+    // Pesanan Shopee tidak punya struk (tombol cetaknya disembunyikan); dipetakan ke "admin" demi tipe.
+    s.paymentMethod === "shopee" ? "admin" : s.paymentMethod;
   return {
     header: cfg.header,
     branch: cfg.branch,

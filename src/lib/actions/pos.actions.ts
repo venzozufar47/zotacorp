@@ -142,7 +142,7 @@ export interface PosSaleSummary {
   saleTime: string;
   /** Bisa cash/qris (paid) atau "pending" (pesanan belum settle)
    *  atau "admin" (di-settle admin lewat WA). */
-  paymentMethod: "cash" | "qris" | "pending" | "admin";
+  paymentMethod: "cash" | "qris" | "pending" | "admin" | "shopee";
   customerName: string | null;
   fulfillmentType: FulfillmentType | null;
   paymentStatus: "paid" | "pending";
@@ -716,8 +716,10 @@ function isReadyCakeItem(it: PosSaleItemInput): it is { readyCakeOrderId: string
 export async function createPosSale(input: {
   bankAccountId: string;
   /** "cash" / "qris" = paid langsung. "pending" = pesanan (stok
-   *  dikurangkan tapi tidak ada cashflow event sampai settle). */
-  paymentMethod: PaymentMethod | "pending";
+   *  dikurangkan tapi tidak ada cashflow event sampai settle).
+   *  "shopee" = pesanan Shopee (Pare/Semarang): stok berkurang, tanpa promo dan tanpa buku kas —
+   *  uangnya tercatat saat cair di rekening bank. */
+  paymentMethod: PaymentMethod | "pending" | "shopee";
   items: PosSaleItemInput[];
   /** Nama pemesan — wajib untuk semua sale (juga sebagai
    *  konfirmasi anti-kepencet sebelum commit). */
@@ -750,9 +752,13 @@ export async function createPosSale(input: {
   if (
     input.paymentMethod !== "cash" &&
     input.paymentMethod !== "qris" &&
-    input.paymentMethod !== "pending"
+    input.paymentMethod !== "pending" &&
+    input.paymentMethod !== "shopee"
   )
     return { ok: false, error: "Payment method tidak valid" };
+  const isShopee = input.paymentMethod === "shopee";
+  if (isShopee && input.items.some(isReadyCakeItem))
+    return { ok: false, error: "Ready cake tidak bisa dicatat sebagai penjualan Shopee" };
   if (!input.customerName?.trim())
     return { ok: false, error: "Nama pemesan wajib diisi" };
   if (
@@ -1041,6 +1047,8 @@ export async function createPosSale(input: {
     .eq("id", input.bankAccountId)
     .single();
   if (accErr || !account) return { ok: false, error: "Rekening tidak ditemukan" };
+  if (isShopee && account.default_branch !== "Pare" && account.default_branch !== "Semarang")
+    return { ok: false, error: "Penjualan Shopee hanya untuk POS Pare dan Semarang" };
 
   // 4. Tanggal / jam di Asia/Jakarta — toISOString akan salah-hari
   //    untuk jam 00:00–07:00 WIB (mundur ke UTC hari sebelumnya).
@@ -1054,7 +1062,7 @@ export async function createPosSale(input: {
   //     description) konsisten.
   //     Promo harga-per-item hanya melihat baris katalog tanpa diskon manual (bukan custom/ready cake).
   // Kebijakan hanya-voucher: Matcha Strawberry / Black Forest hanya lewat voucher soft opening, bukan harga normal.
-  const voucherOnlyErr = input.voucherLockOff
+  const voucherOnlyErr = input.voucherLockOff || isShopee
     ? null
     : await checkVoucherOnly(
         input.bankAccountId,
@@ -1065,7 +1073,7 @@ export async function createPosSale(input: {
       );
   if (voucherOnlyErr) return { ok: false, error: voucherOnlyErr };
   // Nota voucher tak boleh dicampur produk lain (antrean voucher dipisah dari antrean reguler).
-  const voucherMixedErr = input.voucherLockOff
+  const voucherMixedErr = input.voucherLockOff || isShopee
     ? null
     : await checkVoucherMixed(
         input.bankAccountId,
@@ -1077,7 +1085,8 @@ export async function createPosSale(input: {
   const promoLines = itemsResolved
     .filter((it) => it.productId && !it.readyCakeOrderId && it.originalUnitPrice == null)
     .map((it) => ({ productId: it.productId, unitPrice: it.unitPrice, qty: it.qty }));
-  const resolved = await resolveSaleDiscount(
+  // Promo toko tidak berlaku untuk pesanan Shopee.
+  const resolved = isShopee ? null : await resolveSaleDiscount(
     input.bankAccountId,
     grossTotal,
     input.campaignId ?? null,
@@ -1206,7 +1215,8 @@ export async function createPosSale(input: {
   // cashflow_transactions saat settle (via settlePesanan).
   // Uang yang harus diterima kasir = bagian POS + ready cake (yang dibukukan terpisah sebagai omset kue).
   const payable = total + readyCakeTotal;
-  if (isPesanan) {
+  // Shopee juga berhenti di sini: lunas di aplikasi Shopee, tidak ada uang di kasir.
+  if (isPesanan || isShopee) {
     revalidatePath("/pos", "layout");
     revalidatePath("/pos/pesanan", "layout");
     return {
@@ -2101,7 +2111,6 @@ export async function getPosDailyRevenueSummary(
     monthTarget,
   });
 
-  if (!stmt) return { ok: true, data: empty() };
 
   // Paginate — konsisten dengan getPosShiftSummary/pnl.ts: PostgREST
   // meng-cap 1000 baris per default. Satu hari di satu outlet nyaris
@@ -2114,7 +2123,8 @@ export async function getPosDailyRevenueSummary(
     let q = supabase
       .from("cashflow_transactions")
       .select("category, credit, debit")
-      .eq("statement_id", stmt.id)
+      // Belum ada statement bulan ini (mis. hari pertama hanya Shopee) = tidak ada baris kas.
+      .eq("statement_id", stmt?.id ?? "00000000-0000-0000-0000-000000000000")
       .eq("transaction_date", today);
     q = isLedgerLinked
       ? q.eq("branch", account?.default_branch ?? "")
@@ -2143,7 +2153,16 @@ export async function getPosDailyRevenueSummary(
     if (r.category === POS_QRIS_CATEGORY) qrisToday += net;
     else if (r.category === POS_CASH_CATEGORY) salesToday += net;
   }
-  const totalToday = salesToday + qrisToday;
+  // Penjualan Shopee tidak ada di buku kas, jadi dibaca dari transaksi POS.
+  const { data: shopeeRows, error: shopeeErr } = await supabase
+    .from("pos_sales")
+    .select("total")
+    .eq("bank_account_id", bankAccountId)
+    .eq("sale_date", today)
+    .eq("payment_method", "shopee")
+    .is("voided_at", null);
+  if (shopeeErr) return { ok: false, error: shopeeErr.message };
+  const totalToday = salesToday + qrisToday + (shopeeRows ?? []).reduce((s, r) => s + Number(r.total), 0);
 
   return {
     ok: true,
@@ -2244,7 +2263,8 @@ export async function voidPosSale(input: {
   //    tapi barisnya tidak diketahui. Menebak lewat tanggal+jam+nominal
   //    berisiko menghapus transaksi lain, jadi tolak — lebih baik gagal
   //    daripada menandai "dibatalkan" sambil uangnya diam-diam terhitung.
-  const settledOutsidePos = sale.payment_method === "admin";
+  // Penjualan Shopee juga tanpa baris kas (uangnya cair lewat bank).
+  const settledOutsidePos = sale.payment_method === "admin" || sale.payment_method === "shopee";
   if (!sale.cashflow_transaction_id && !settledOutsidePos) {
     return {
       ok: false,

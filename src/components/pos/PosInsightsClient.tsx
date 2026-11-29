@@ -383,6 +383,13 @@ function InsightsBody({ insights }: { insights: PosInsights }) {
           value={formatRp(summary.qrisRevenue)}
           sub={`${summary.qrisCount} tx · ${formatPctOf(summary.qrisRevenue, summary.revenue)}`}
         />
+        {summary.shopeeCount > 0 && (
+          <SummaryCard
+            label="Shopee"
+            value={formatRp(summary.shopeeRevenue)}
+            sub={`${summary.shopeeCount} tx · ${formatPctOf(summary.shopeeRevenue, summary.revenue)}`}
+          />
+        )}
         {summary.voidedCount > 0 && (
           <div className="col-span-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             {summary.voidedCount} transaksi dibatalkan di periode ini (tidak masuk revenue)

@@ -300,7 +300,9 @@ export default async function PosRiwayatPage({
                         ? "Cash"
                         : s.paymentMethod === "qris"
                           ? "QRIS"
-                          : "via Admin"}
+                          : s.paymentMethod === "shopee"
+                            ? "Shopee"
+                            : "via Admin"}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {formatTime(s.saleTime)}
@@ -422,11 +424,14 @@ export default async function PosRiwayatPage({
               )}
               {!s.voidedAt && receiptContent.enabled && (
                 <li>
-                  <ReprintReceiptButton
-                    sale={s}
-                    content={receiptContent}
-                    branch={account.branch}
-                  />
+                  {/* Pesanan Shopee tanpa nota; label minuman tetap bisa dicetak. */}
+                  {s.paymentMethod !== "shopee" && (
+                    <ReprintReceiptButton
+                      sale={s}
+                      content={receiptContent}
+                      branch={account.branch}
+                    />
+                  )}
                   <ReprintDrinkCheckerButton sale={s} content={receiptContent} />
                 </li>
               )}

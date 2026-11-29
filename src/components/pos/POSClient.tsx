@@ -320,7 +320,7 @@ export function POSClient({
   // Item bebas berbau Mamaya yang menunggu keputusan kasir; null = tidak ada.
   const [mamayaPrompt, setMamayaPrompt] = useState<HandoffItem | null>(null);
   // Pesanan besar berisi item bebas menunggu kasir memilih asal; menyimpan metode bayar yang tertunda.
-  const [originPrompt, setOriginPrompt] = useState<PaymentMethod | "pending" | null>(null);
+  const [originPrompt, setOriginPrompt] = useState<PaymentMethod | "pending" | "shopee" | null>(null);
   // Kasir sudah menegaskan "Semarang" untuk keranjang ini (di-reset saat keranjang dikosongkan).
   const originConfirmedRef = useRef(false);
   // Lanjutan dari POS Semarang: item bebas yang dipindahkan kasir masuk ke keranjang Mamaya.
@@ -381,7 +381,7 @@ export function POSClient({
   // panel cart (cash field / QRIS upload live di footer), bukan modal.
   const [searchQuery, setSearchQuery] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
-  const [payMode, setPayMode] = useState<PaymentMethod | "pending">("cash");
+  const [payMode, setPayMode] = useState<PaymentMethod | "pending" | "shopee">("cash");
   // Nama pemesan + mode fulfillment — wajib untuk SETIAP transaksi.
   // customer_name juga sebagai konfirmasi anti-kepencet sebelum
   // commit (kasir mengetik nama → memastikan tidak salah submit).
@@ -757,7 +757,7 @@ export function POSClient({
     router.push("/posmamaya");
   }
 
-  function submit(method: PaymentMethod | "pending") {
+  function submit(method: PaymentMethod | "pending" | "shopee") {
     const catalogItems: PosSaleItemInput[] = Object.entries(cart)
       .filter(([, qty]) => qty > 0)
       .map(([key, qty]) => {
@@ -819,7 +819,7 @@ export function POSClient({
         fulfillmentType,
         qrisVerification:
           method === "qris" ? qrisVerification ?? undefined : undefined,
-        campaignId: chosenCampaignId,
+        campaignId: method === "shopee" ? null : chosenCampaignId,
         disabledCampaignIds: disabledCampaignIds.length > 0 ? disabledCampaignIds : undefined,
         promoVouchers: promoVouchers > 0 ? promoVouchers : undefined,
         promoPeople: promoPeople > 1 ? promoPeople : undefined,
@@ -854,6 +854,17 @@ export function POSClient({
         }
       }
       if (method === "cash") window.dispatchEvent(new Event(POS_CASH_CHANGED_EVENT));
+      if (method === "shopee") {
+        // Tanpa struk: cukup tersimpan di riwayat.
+        toast.success(`Penjualan Shopee tersimpan — ${formatRp(res.data?.total ?? 0)}`);
+        resetCart();
+        setCustomerName("");
+        setFulfillmentType("dine_in");
+        setPayMode("cash");
+        setCashReceived(null);
+        setCartOpen(false);
+        return;
+      }
       const methodLabel =
         method === "pending"
           ? "Pesanan"
@@ -975,8 +986,12 @@ export function POSClient({
   const promoNameById = useMemo(() => new Map(campaigns.map((c) => [c.id, c.name])), [campaigns]);
   // `finalTotal` = bagian POS setelah diskon (== pos_sales.total). `payTotal` = yang harus dibayar pembeli,
   // termasuk ready cake yang dibukukan terpisah sebagai omset kue.
-  const finalTotal = picked ? picked.finalTotal : total;
-  const discountAmount = picked ? picked.discountAmount : 0;
+  // Pesanan Shopee tidak mendapat promo toko (server juga mengabaikannya).
+  const isShopeeMode = payMode === "shopee";
+  const promo = isShopeeMode ? null : picked;
+  const finalTotal = promo ? promo.finalTotal : total;
+  const discountAmount = promo ? promo.discountAmount : 0;
+  const shopeeAvailable = branch === "Pare" || branch === "Semarang";
   const grossTotal = total;
   const payTotal = finalTotal + readyTotal;
 
@@ -1064,7 +1079,8 @@ export function POSClient({
   const payDisabled =
     itemCount === 0 ||
     pending ||
-    voucherBlockText != null ||
+    (!isShopeeMode && voucherBlockText != null) ||
+    (isShopeeMode && readyLines.length > 0) ||
     !customerName.trim() ||
     (payMode === "cash" && (cashReceived == null || cashReceived < payTotal)) ||
     (QRIS_RECEIPT_AT_CHECKOUT &&
@@ -1242,15 +1258,15 @@ export function POSClient({
 
       <div className="border-t border-border bg-card px-3 py-2.5 space-y-2 shrink-0">
         <div className="space-y-1 tabular-nums">
-          {picked && discountAmount > 0 && (
+          {promo && discountAmount > 0 && (
             <>
               <div className="flex items-center justify-between text-sm text-muted-foreground">
                 <span>Subtotal</span>
                 <span>{formatRp(grossTotal)}</span>
               </div>
-              {picked.itemPromo ? (
+              {promo.itemPromo ? (
                 // Promo per-item: satu baris per promo (voucher / tebus), pcs dan jumlahnya.
-                picked.itemPromo.parts.map((p) => (
+                promo.itemPromo.parts.map((p) => (
                   <div key={p.campaignId} className="flex items-center justify-between gap-2 text-sm text-success">
                     <span>
                       {promoShortName(promoNameById.get(p.campaignId) ?? "Promo")} ×{p.pcs}
@@ -1261,10 +1277,10 @@ export function POSClient({
               ) : (
                 <div className="flex items-center justify-between text-sm text-success">
                   <span>
-                    {picked.campaign.name} · {describeDiscount(picked.campaign)}
-                    {picked.campaign.kind === "percent" && (
+                    {promo.campaign.name} · {describeDiscount(promo.campaign)}
+                    {promo.campaign.kind === "percent" && (
                       <span className="ml-1 text-[11px] opacity-70">
-                        (bulat ke {formatRp(picked.campaign.roundingUnit)} ke bawah)
+                        (bulat ke {formatRp(promo.campaign.roundingUnit)} ke bawah)
                       </span>
                     )}
                   </span>
@@ -1281,13 +1297,13 @@ export function POSClient({
           )}
           <div
             className={`flex items-center justify-between ${
-              (picked && discountAmount > 0) || (readyTotal > 0 && finalTotal > 0)
+              (promo && discountAmount > 0) || (readyTotal > 0 && finalTotal > 0)
                 ? "pt-1 border-t border-border"
                 : ""
             }`}
           >
             <span className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">
-              {(picked && discountAmount > 0) || (readyTotal > 0 && finalTotal > 0) ? "Total bayar" : "Total"}
+              {(promo && discountAmount > 0) || (readyTotal > 0 && finalTotal > 0) ? "Total bayar" : "Total"}
             </span>
             <span className="text-lg font-bold text-foreground">
               {formatRp(payTotal)}
@@ -1335,9 +1351,9 @@ export function POSClient({
           </div>
         </div>
 
-        {/* Pay mode picker — 3 kolom: Cash / QRIS / Pesanan. */}
-        <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-muted/40 border border-border">
-          {(["cash", "qris", "pending"] as const).map((m) => {
+        {/* Pay mode picker: Cash / QRIS / Pesanan (+ Shopee di Pare & Semarang). */}
+        <div className={`grid gap-2 p-1 rounded-xl bg-muted/40 border border-border ${shopeeAvailable ? "grid-cols-4" : "grid-cols-3"}`}>
+          {(shopeeAvailable ? (["cash", "qris", "pending", "shopee"] as const) : (["cash", "qris", "pending"] as const)).map((m) => {
             const active = payMode === m;
             return (
               <button
@@ -1350,11 +1366,13 @@ export function POSClient({
                       ? "bg-success text-white shadow-sm"
                       : m === "qris"
                         ? "bg-primary text-primary-foreground shadow-sm"
-                        : "bg-pop-amber text-foreground shadow-sm"
+                        : m === "shopee"
+                          ? "bg-foreground text-background shadow-sm"
+                          : "bg-pop-amber text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {m === "cash" ? "Cash" : m === "qris" ? "QRIS" : "Pesanan"}
+                {m === "cash" ? "Cash" : m === "qris" ? "QRIS" : m === "shopee" ? "Shopee" : "Pesanan"}
               </button>
             );
           })}
@@ -1378,7 +1396,14 @@ export function POSClient({
           />
         )}
 
-        {voucherBlockText && (
+        {isShopeeMode && (
+          <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            {readyLines.length > 0
+              ? "Ready cake tidak bisa dicatat sebagai Shopee — hapus dari keranjang."
+              : "Pesanan Shopee: stok berkurang, tanpa struk dan tanpa promo."}
+          </p>
+        )}
+        {!isShopeeMode && voucherBlockText && (
           <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
             {voucherBlockText}
           </p>
@@ -1392,13 +1417,17 @@ export function POSClient({
               ? "bg-success text-white"
               : payMode === "qris"
                 ? "bg-primary text-primary-foreground"
-                : "bg-pop-amber text-foreground"
+                : isShopeeMode
+                  ? "bg-foreground text-background"
+                  : "bg-pop-amber text-foreground"
           }`}
         >
           {pending && <Loader2 size={14} className="animate-spin" />}
           {payMode === "pending"
             ? `Buat pesanan ${formatRp(payTotal)}`
-            : `Bayar ${formatRp(payTotal)}`}
+            : isShopeeMode
+              ? `Simpan Shopee ${formatRp(payTotal)}`
+              : `Bayar ${formatRp(payTotal)}`}
         </button>
       </div>
     </div>
