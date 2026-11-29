@@ -80,7 +80,7 @@ import { ShortcutsCard } from "@/components/dashboard/ShortcutsCard";
 import { SocialScorecardSection } from "@/components/social/SocialScorecardSection";
 import { isSocialReportEditor } from "@/lib/social/access";
 import { ScorecardSection, ScorecardSectionSkeleton } from "@/components/scorecard/ScorecardSection";
-import { Inbox, ShieldQuestion, ClipboardList as SurveyIcon, Lock } from "lucide-react";
+import { ShieldQuestion, ClipboardList as SurveyIcon, Lock } from "lucide-react";
 import { hasAnsweredMonthlyPulse } from "@/lib/actions/pulse-survey.actions";
 import { Wallet as BonusIcon } from "lucide-react";
 import { countPendingSopAcknowledgments } from "@/lib/actions/sop-documents.actions";
@@ -542,9 +542,6 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
                   body: "Lapor masalah, dijaga kerahasiaannya",
                 },
               ]
-            : []),
-          ...(FEATURES.persetujuan
-            ? [{ href: "/persetujuan", icon: <Inbox />, title: "Persetujuan ke Owner", body: "Ajukan usulan atau lihat statusnya" }]
             : []),
           ...(FEATURES.bonus
             ? [{ href: "/bonus", icon: <BonusIcon />, title: "Bonus tim", body: "Rincian bonusmu dan cara hitungnya" }]

@@ -53,69 +53,6 @@ export type Database = {
           },
         ]
       }
-      approval_requests: {
-        Row: {
-          alternative: string | null
-          category: string
-          created_at: string
-          deadline_at: string | null
-          decided_at: string | null
-          has_safety_or_sanction_impact: boolean
-          id: string
-          nominal: number | null
-          owner_note: string | null
-          proposal: string
-          reason: string
-          requested_by: string
-          status: string
-        }
-        Insert: {
-          alternative?: string | null
-          category: string
-          created_at?: string
-          deadline_at?: string | null
-          decided_at?: string | null
-          has_safety_or_sanction_impact?: boolean
-          id?: string
-          nominal?: number | null
-          owner_note?: string | null
-          proposal: string
-          reason: string
-          requested_by: string
-          status?: string
-        }
-        Update: {
-          alternative?: string | null
-          category?: string
-          created_at?: string
-          deadline_at?: string | null
-          decided_at?: string | null
-          has_safety_or_sanction_impact?: boolean
-          id?: string
-          nominal?: number | null
-          owner_note?: string | null
-          proposal?: string
-          reason?: string
-          requested_by?: string
-          status?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "approval_requests_requested_by_fkey"
-            columns: ["requested_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "approval_requests_requested_by_fkey"
-            columns: ["requested_by"]
-            isOneToOne: false
-            referencedRelation: "profiles_celebrations_public"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       assigned_task_attachments: {
         Row: {
           created_at: string

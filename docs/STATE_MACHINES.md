@@ -23,7 +23,6 @@ This file lists the app's state machines: their states, invariants, transition t
 | 2 | Overtime | `overtime_requests.status` + `attendance_logs.overtime_status` | explicit, dual-write | full | none |
 | 3 | Attendance log | `attendance_logs.checked_out_at`, `status`, `late_proof_status` | implicit + explicit | full | SM-13 |
 | 4 | Leave request | `leave_requests.status` | explicit | full | none |
-| 5 | Approval request | `approval_requests.status` | explicit | full | none |
 | 6 | POS sale / pesanan | `pos_sales.payment_status`, `voided_at`, `settled_at`, `cashflow_transaction_id` | implicit | full | SM-10 |
 | 7 | POS shift | `pos_shifts.status` | explicit | full | none (well guarded) |
 | 8 | Cake order | `cake_orders.status` + `pos_stock_movements` | explicit + side state | partial | SM-8 |
@@ -120,17 +119,9 @@ File: `src/lib/actions/leave-requests.actions.ts`. `status ∈ {pending, approve
 | none | pending | submit | none |
 | pending | approved / rejected | `decideLeaveRequest` | CAS `status=pending` (was read-check: two leaders could both decide, the last write won, and the employee got two contradictory pushes) |
 
-## 5. Approval request (SOP 2.4)
+## 5. Approval request (removed)
 
-File: `src/lib/actions/approval-requests.actions.ts`. `status ∈ {pending, approved, rejected, changed, auto_approved}`.
-
-Invariant: `auto_approved` is used only for a request that was still `pending` when the auto-approval wrote it, after 2 business days, with no money impact and no safety or sanction impact.
-
-| From | To | Action | Guard |
-|---|---|---|---|
-| none | pending | `submitApprovalRequest` | none |
-| pending | approved / rejected / changed | `decideApprovalRequest` (owner) | CAS (was read-check) |
-| pending | auto_approved | `applyAutoApprovals`, which runs on every `listApprovalRequests` call | CAS (was unguarded: any page load could overwrite the owner's decision that landed between its SELECT and UPDATE) |
+The feature and its code were removed on 2026-11-30. Table `approval_requests` was dropped by migration 347.
 
 ## 6. POS sale and pesanan
 

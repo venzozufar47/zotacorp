@@ -15,8 +15,6 @@ export const EMPLOYEE_HOME_FEATURES = {
   pengakuanSop: false,
   /** DIRILIS. Kanal pengaduan HR: kartu di beranda + tab Tim untuk karyawan biasa → /tim?bagian=pengaduan */
   pengaduan: true,
-  /** Persetujuan ke Owner → /persetujuan */
-  persetujuan: false,
   /** Bonus tim → /bonus */
   bonus: false,
   /** Riset produk → /riset-produk */

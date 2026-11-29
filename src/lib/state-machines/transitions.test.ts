@@ -109,48 +109,6 @@ test("izin: atasan kedua tidak menimpa keputusan atasan pertama", async () => {
   assert.deepEqual(pushes, []);
 });
 
-function approvalActions(db: FakeDb, pushes: string[]) {
-  return load("src/lib/actions/approval-requests.actions.ts", {
-    ...common(db, ADMIN, pushes),
-    "@/lib/approvals/constants": { APPROVAL_CATEGORY_LABEL: {} },
-  });
-}
-
-test("persetujuan: keputusan owner tidak ditimpa keputusan kedua", async () => {
-  const db = createFakeDb({
-    approval_requests: [{ id: "a1", requested_by: EMP, status: "pending", proposal: "x", category: "lain" }],
-  });
-  const pushes: string[] = [];
-  const actions = approvalActions(db, pushes);
-  db.onRead("approval_requests", () => void (db.tables.approval_requests[0].status = "approved"));
-  const res = await actions.decideApprovalRequest({ id: "a1", decision: "rejected" });
-  assert.equal(res.ok, false);
-  assert.equal(db.tables.approval_requests[0].status, "approved");
-  assert.deepEqual(pushes, []);
-});
-
-test("persetujuan: auto-approve tidak menimpa penolakan owner yang datang bersamaan", async () => {
-  const db = createFakeDb({
-    approval_requests: [
-      { id: "a1", requested_by: EMP, status: "pending", created_at: "2026-10-01T02:00:00.000Z", nominal: null, has_safety_or_sanction_impact: false },
-    ],
-  });
-  const actions = approvalActions(db, []);
-  db.onRead("approval_requests", () => void (db.tables.approval_requests[0].status = "rejected"));
-  await actions.listApprovalRequests();
-  assert.equal(db.tables.approval_requests[0].status, "rejected");
-});
-
-test("persetujuan: auto-approve tetap jalan untuk yang memang terlantar", async () => {
-  const db = createFakeDb({
-    approval_requests: [
-      { id: "a1", requested_by: EMP, status: "pending", created_at: "2026-10-01T02:00:00.000Z", nominal: null, has_safety_or_sanction_impact: false },
-    ],
-  });
-  await approvalActions(db, []).listApprovalRequests();
-  assert.equal(db.tables.approval_requests[0].status, "auto_approved");
-});
-
 // ─── SM-4: slip gaji ─────────────────────────────────────────────────────────
 
 function payslipActions(db: FakeDb, actor: string, pushes: string[]) {
