@@ -2099,19 +2099,6 @@ export async function getPosDailyRevenueSummary(
     if ((data ?? []).length < 1000) break;
   }
 
-  const empty = (): PosDailyRevenueSummary => ({
-    today,
-    asOf: now.toISOString(),
-    target,
-    salesToday: 0,
-    qrisToday: 0,
-    totalToday: 0,
-    percent: target ? 0 : null,
-    monthTotal,
-    monthTarget,
-  });
-
-
   // Paginate — konsisten dengan getPosShiftSummary/pnl.ts: PostgREST
   // meng-cap 1000 baris per default. Satu hari di satu outlet nyaris
   // tidak pernah sebanyak itu, tapi ORDER BY + .range() murah dan
