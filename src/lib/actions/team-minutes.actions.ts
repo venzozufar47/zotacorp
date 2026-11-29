@@ -104,7 +104,11 @@ export async function getTodayHuddle(branch: MinutesBranch): Promise<HuddleView 
  * melihat semua cabang; anggota biasa melihat briefing atasan langsungnya, atau cabangnya
  * sendiri bila belum punya atasan (kosong bila cabang tak terdeteksi).
  */
-export async function listRecentHuddles(limit = 40, branch?: MinutesBranch): Promise<HuddleView[]> {
+export async function listRecentHuddles(
+  limit = 40,
+  branch?: MinutesBranch,
+  posterId?: string
+): Promise<HuddleView[]> {
   const user = await getCurrentUser();
   if (!user) return [];
   let scope: MinutesBranch[] | null = null;
@@ -130,6 +134,7 @@ export async function listRecentHuddles(limit = 40, branch?: MinutesBranch): Pro
   if (scope) query = query.in("branch", scope);
   if (leaderScope) query = query.in("posted_by", leaderScope);
   if (branch) query = query.eq("branch", branch);
+  if (posterId) query = query.eq("posted_by", posterId);
   const { data } = await query;
   const rows = data ?? [];
   const names = await namesFor(rows.map((r: any) => r.posted_by));
@@ -143,6 +148,33 @@ export async function listRecentHuddles(limit = 40, branch?: MinutesBranch): Pro
     postedByName: names.get(r.posted_by) ?? null,
     mine: r.posted_by === user.id,
     createdAt: r.created_at,
+  }));
+}
+
+export interface BriefingHead {
+  userId: string;
+  branch: MinutesBranch;
+  name: string;
+  label: string;
+}
+
+/**
+ * Kepala tiap cabang untuk halaman superadmin Briefing Kilat. Sumbernya `bonus_recipients`
+ * (kepala produksi & koordinator toko per cabang): satu-satunya penugasan per cabang di skema.
+ */
+export async function listBriefingHeads(): Promise<BriefingHead[]> {
+  if ((await getCurrentRole()) !== "admin") return [];
+  const { data, error } = await db()
+    .from("bonus_recipients")
+    .select("branch, user_id, label, profiles!inner(full_name, is_active)")
+    .eq("profiles.is_active", true)
+    .order("sort_order");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r: any) => ({
+    userId: r.user_id,
+    branch: r.branch,
+    name: r.profiles.full_name,
+    label: r.label,
   }));
 }
 
