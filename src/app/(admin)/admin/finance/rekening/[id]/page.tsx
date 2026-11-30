@@ -2,10 +2,9 @@ export const dynamic = "force-dynamic";
 
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Lock, Settings2 } from "lucide-react";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import { createClient } from "@/lib/supabase/server";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { RekeningDetailClient } from "@/components/admin/finance/RekeningDetailClient";
 import { RekeningAuthorizersCard } from "@/components/admin/finance/RekeningAuthorizersCard";
 import {
@@ -15,7 +14,8 @@ import {
 } from "@/lib/actions/cashflow.actions";
 import { CashflowTable } from "@/components/admin/finance/CashflowTable";
 import { RealtimeRefresher } from "@/components/shared/RealtimeRefresher";
-import { CategoryBreakdownPanel } from "@/components/admin/finance/CategoryBreakdownPanel";
+import { AuditLedger } from "@/components/admin/finance/AuditLedger";
+import { jakartaDateString } from "@/lib/utils/jakarta";
 import { getCategoryPresets, POS_QRIS_CATEGORY } from "@/lib/cashflow/categories";
 import { formatIDR } from "@/lib/cashflow/format";
 import { verifyBalance } from "@/lib/cashflow/parsers/shared";
@@ -46,10 +46,13 @@ const BANK_LABELS: Record<string, string> = {
  */
 export default async function RekeningDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ mode?: string }>;
 }) {
   const { id } = await params;
+  const { mode } = await searchParams;
 
   const user = await getCurrentUser();
   if (!user) redirect("/");
@@ -104,6 +107,7 @@ export default async function RekeningDetailPage({
     effective_period_month: number | null;
     attachment_path: string | null;
     assigned_to_user_id: string | null;
+    bank_line_id: string | null;
   };
   async function fetchAllTransactions(): Promise<TxRow[]> {
     const PAGE = 1000;
@@ -112,7 +116,7 @@ export default async function RekeningDetailPage({
       const { data, error } = await supabase
         .from("cashflow_transactions")
         .select(
-          "id, transaction_date, transaction_time, source_destination, transaction_details, description, debit, credit, running_balance, category, branch, notes, sort_order, effective_period_year, effective_period_month, attachment_path, assigned_to_user_id, cashflow_statements!inner(bank_account_id)"
+          "id, transaction_date, transaction_time, source_destination, transaction_details, description, debit, credit, running_balance, category, branch, notes, sort_order, effective_period_year, effective_period_month, attachment_path, assigned_to_user_id, bank_line_id, cashflow_statements!inner(bank_account_id)"
         )
         .eq("cashflow_statements.bank_account_id", id)
         // Newest first at the top. Within a single date, sort by time
@@ -125,7 +129,7 @@ export default async function RekeningDetailPage({
         .order("sort_order", { ascending: true })
         .range(offset, offset + PAGE - 1);
       if (error) throw error;
-      const rows = (data ?? []) as TxRow[];
+      const rows = (data ?? []) as unknown as TxRow[];
       out.push(...rows);
       if (rows.length < PAGE) break;
     }
@@ -188,6 +192,7 @@ export default async function RekeningDetailPage({
     assigneeName: t.assigned_to_user_id
       ? assigneeNameById.get(t.assigned_to_user_id) ?? null
       : null,
+    bankLineId: t.bank_line_id,
   }));
   // Re-sort in memory with the balance-chain tiebreaker for rows
   // that share the same (date, time). SQL ORDER BY can't model the
@@ -286,8 +291,35 @@ export default async function RekeningDetailPage({
           ? mayarEstimate.balance
           : latestBalance;
 
+  const manage = !account.claude_only && (!isAdmin || mode === "kelola");
+  let lockedMonths: string[] = [];
+  let decisions: { bankLineId: string; reason: string; createdAt: string }[] = [];
+  if (isAdmin) {
+    const [{ data: locks }, { data: notes }] = await Promise.all([
+      supabase.from("cashflow_period_locks" as never).select("year, month").eq("bank_account_id", id),
+      supabase
+        .from("cashflow_decisions" as never)
+        .select("bank_line_id, reason, created_at")
+        .eq("bank_account_id", id)
+        .not("bank_line_id", "is", null)
+        .order("created_at", { ascending: true }),
+    ]);
+    lockedMonths = ((locks ?? []) as unknown as { year: number; month: number }[])
+      .map((k) => `${k.year}-${String(k.month).padStart(2, "0")}`)
+      .sort();
+    decisions = ((notes ?? []) as unknown as { bank_line_id: string; reason: string; created_at: string }[]).map((n) => ({
+      bankLineId: n.bank_line_id,
+      reason: n.reason,
+      createdAt: n.created_at,
+    }));
+  }
+  const lastLocked = lockedMonths.at(-1);
+  const lastDate = txList[0]?.date;
+  const longDate = (d: string) =>
+    new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+
   return (
-    <div className="space-y-5 animate-fade-up">
+    <div className="space-y-4 animate-fade-up">
       {/* Live update saat ada tx baru di rekening ini */}
       <RealtimeRefresher
         channel={`admin-rekening-${account.id}-tx`}
@@ -300,33 +332,49 @@ export default async function RekeningDetailPage({
         filter={`bank_account_id=eq.${account.id}`}
         debounceMs={400}
       />
-      <Link
-        href={`/admin/finance?bu=${encodeURIComponent(account.business_unit)}`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft size={14} />
-        Kembali ke Keuangan
-      </Link>
-      <PageHeader
-        title={account.account_name}
-        subtitle={`${BANK_LABELS[account.bank] ?? account.bank}${account.account_number ? ` • ${account.account_number}` : ""} — ${account.business_unit}`}
-      />
-
-      {/* Single headline card — admin only cares about the running
-          balance. Credit/debit totals still drive the verification
-          invariant below, just kept off the top summary. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <SummaryCard
-          label={displayLabel}
-          value={`Rp ${formatIDR(Number(displayBalance))}`}
-        />
-        {mayarBalance && mayarBalance.balancePending > 0 && (
-          <p className="col-span-full -mt-2 text-xs text-muted-foreground">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <Link
+            href={`/admin/finance?bu=${encodeURIComponent(account.business_unit)}`}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft size={13} aria-hidden />
+            Keuangan
+          </Link>
+          <h1 className="font-display text-xl font-semibold text-foreground">{account.account_name}</h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <span>
+              {BANK_LABELS[account.bank] ?? account.bank}
+              {account.account_number ? ` ${account.account_number}` : ""} · {account.business_unit}
+            </span>
+            {lastDate && <span>· data s/d {longDate(lastDate)}</span>}
+            {lastLocked && (
+              <span className="inline-flex items-center gap-1">
+                · <Lock size={11} aria-hidden /> terkunci s/d {longDate(lastLocked + "-01").slice(2)}
+              </span>
+            )}
+            {account.claude_only && <span>· diubah lewat Claude Code</span>}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1">
+          <p className="text-xs text-muted-foreground">{displayLabel}</p>
+          <p className="text-xl font-semibold tabular-nums text-foreground">Rp {formatIDR(Number(displayBalance))}</p>
+          {verification && (
+            <p className={cn("inline-flex items-center gap-1 text-xs font-medium", verification.match ? "text-success" : "text-destructive")}>
+              {verification.match ? <CheckCircle2 size={13} aria-hidden /> : <AlertTriangle size={13} aria-hidden />}
+              {verification.match ? "Saldo cocok" : `Selisih Rp ${verification.diff.toLocaleString("id-ID")}`}
+            </p>
+          )}
+        </div>
+      </header>
+      <div className="grid grid-cols-1 gap-1 empty:hidden">
+      {mayarBalance && mayarBalance.balancePending > 0 && (
+          <p className="text-xs text-muted-foreground">
             + Rp {formatIDR(mayarBalance.balancePending)} pending (belum bisa dicairkan)
           </p>
         )}
         {mayarEstimate && (
-          <div className="col-span-full -mt-2 space-y-0.5 text-xs text-muted-foreground tabular-nums">
+          <div className="space-y-0.5 text-xs text-muted-foreground tabular-nums">
             <p>
               {mayarBalance ? "Perkiraan dari ledger: " : "Rincian: "}
               Rp {formatIDR(Number(latestBalance))} (pendapatan net − biaya
@@ -344,22 +392,10 @@ export default async function RekeningDetailPage({
           </div>
         )}
         {mayarBalanceError && (
-          <p className="col-span-full -mt-2 text-xs text-destructive">
+          <p className="text-xs text-destructive">
             Saldo real-time Mayar tidak bisa diambil ({mayarBalanceError}) — angka di
             atas adalah perkiraan dari ledger dikurangi pencairan dan biayanya.
           </p>
-        )}
-        {/* Compact verification status — same invariant as before
-            (opening + credit − debit === closing) but collapsed to
-            a single row. Expands into the detailed breakdown only
-            when the books break, which is when admins actually
-            need to see the numbers. */}
-        {verification && (
-          <LifetimeBalanceStatus
-            openingBalance={openingBalance}
-            closingBalance={Number(latestBalance)}
-            verification={verification}
-          />
         )}
       </div>
 
@@ -371,118 +407,67 @@ export default async function RekeningDetailPage({
         />
       )}
 
-      {/*
-       * Category preset resolution:
-       *   - If the rekening has a non-empty custom_categories array,
-       *     it wins (admin-curated list, typically for cash).
-       *   - Otherwise fall back to the (business_unit, bank) default
-       *     returned by getCategoryPresets.
-       */}
-      {(() => null)()}
-
-      {/* Action buttons — same as landing card */}
-      <RekeningDetailClient
-        account={{
-          id: account.id,
-          accountName: account.account_name,
-          bank: account.bank as "mandiri" | "jago" | "bca" | "bri" | "bni" | "cash" | "other",
-          businessUnit: account.business_unit,
-          pdfPassword: account.pdf_password,
-          sourceUrl: account.source_url,
-          sourceSheet: account.source_sheet,
-          lastSyncedAt: account.last_synced_at,
-          defaultBranch: account.default_branch,
-          // If the admin hasn't curated a custom list yet, expose the
-          // current effective preset (credit list for cash = same as
-          // debit) so "Atur kategori" dialog opens pre-filled with
-          // the defaults — admin can tweak instead of starting from
-          // blank.
-          customCategories:
-            Array.isArray(account.custom_categories) &&
-            (account.custom_categories as string[]).length > 0
-              ? (account.custom_categories as string[])
-              : [...resolvePresets(account).credit],
-          posEnabled: account.pos_enabled,
-          claudeOnly: account.claude_only,
-        }}
-        presets={resolvePresets(account)}
-        isAdmin={isAdmin}
-      />
-
-      {/* Otorisasi POS — admin assigns one PIN-authorizer per
-          non-sales operation. Only relevant for POS-enabled rekening. */}
-      {isAdmin && account.pos_enabled && (
-        <RekeningAuthorizersSection bankAccountId={account.id} />
+      {isAdmin && !account.claude_only && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link
+            href={manage ? `/admin/finance/rekening/${account.id}` : `/admin/finance/rekening/${account.id}?mode=kelola`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            <Settings2 size={14} aria-hidden />
+            {manage ? "Kembali ke audit" : "Kelola transaksi"}
+          </Link>
+        </div>
       )}
 
-      {/* Kategori pemasukan & pengeluaran — admin-only breakdown for
-          a user-picked date range. Non-admin assignees (e.g. kasir)
-          only need to see the raw ledger, not the business-level
-          category analytics. */}
-      {isAdmin && (
-        <CategoryBreakdownPanel
-          transactions={txList.map((t) => ({
-            date: t.date,
-            debit: t.debit,
-            credit: t.credit,
-            category: t.category,
-          }))}
-          businessUnit={account.business_unit}
+      {manage ? (
+        <>
+          <RekeningDetailClient
+            account={{
+              id: account.id,
+              accountName: account.account_name,
+              bank: account.bank as "mandiri" | "jago" | "bca" | "bri" | "bni" | "cash" | "other",
+              businessUnit: account.business_unit,
+              pdfPassword: account.pdf_password,
+              sourceUrl: account.source_url,
+              sourceSheet: account.source_sheet,
+              lastSyncedAt: account.last_synced_at,
+              defaultBranch: account.default_branch,
+              // Belum ada daftar sendiri → isi dialog "Atur kategori" dengan bawaan yang sedang berlaku.
+              customCategories:
+                Array.isArray(account.custom_categories) && (account.custom_categories as string[]).length > 0
+                  ? (account.custom_categories as string[])
+                  : [...resolvePresets(account).credit],
+              posEnabled: account.pos_enabled,
+              claudeOnly: account.claude_only,
+            }}
+            presets={resolvePresets(account)}
+            isAdmin={isAdmin}
+          />
+          {isAdmin && account.pos_enabled && (
+            <details className="rounded-2xl border border-border bg-card p-3">
+              <summary className="cursor-pointer text-sm font-semibold">Otorisasi POS</summary>
+              <div className="pt-3">
+                <RekeningAuthorizersSection bankAccountId={account.id} />
+              </div>
+            </details>
+          )}
+          <CashflowTable
+            transactions={txList}
+            categoryPresets={resolvePresets(account)}
+            bankAccountId={account.id}
+            bank={account.bank}
+          />
+        </>
+      ) : (
+        <AuditLedger
+          rows={txList}
+          accountName={account.account_name}
+          today={jakartaDateString(new Date())}
+          lockedMonths={lockedMonths}
+          decisions={decisions}
+          showBalance={txList.some((t) => t.runningBalance !== null)}
         />
       )}
-
-      {/* Lifetime transactions table — PDF-matching columns + edit mode */}
-      <CashflowTable
-        transactions={txList}
-        categoryPresets={resolvePresets(account)}
-        bankAccountId={account.id}
-        bank={account.bank}
-        readOnly={account.claude_only}
-      />
-
-    </div>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: "success" | "destructive";
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-2xl border p-3 space-y-1",
-        tone === "success"
-          ? "border-success/20 bg-success/5"
-          : tone === "destructive"
-          ? "border-destructive/20 bg-destructive/5"
-          : "border-border bg-card"
-      )}
-    >
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
-      </p>
-      <p
-        className={cn(
-          // tabular-nums keeps digits aligned without needing a mono
-          // font. Mono utility resolves to a generic stack on some
-          // platforms and different sizes/weights swap families,
-          // which made the balance panel look mismatched.
-          "tabular-nums text-base font-semibold",
-          tone === "success"
-            ? "text-success"
-            : tone === "destructive"
-            ? "text-destructive"
-            : "text-foreground"
-        )}
-      >
-        {value}
-      </p>
     </div>
   );
 }
@@ -513,73 +498,6 @@ function resolvePresets(account: {
     }
   }
   return fallback;
-}
-
-/**
- * Compact single-card version of the balance verification — sits
- * alongside "Saldo terakhir" in the top grid. When the books match
- * this is all the admin sees; on mismatch the detailed panel
- * (LifetimeBalancePanel) renders below with the full breakdown.
- */
-function LifetimeBalanceStatus({
-  openingBalance,
-  closingBalance,
-  verification,
-}: {
-  openingBalance: number;
-  closingBalance: number;
-  verification: {
-    match: boolean;
-    computed: number;
-    diff: number;
-    sumCredit: number;
-    sumDebit: number;
-  };
-}) {
-  const { match, diff } = verification;
-  return (
-    <div
-      className={cn(
-        "rounded-2xl border p-3 flex items-center gap-3",
-        match
-          ? "border-success/30 bg-success/5"
-          : "border-destructive/40 bg-destructive/5"
-      )}
-    >
-      {match ? (
-        <CheckCircle2 size={20} className="text-success shrink-0" />
-      ) : (
-        <AlertTriangle size={20} className="text-destructive shrink-0" />
-      )}
-      <div className="min-w-0 flex-1">
-        <p
-          className={cn(
-            "text-[10px] font-semibold uppercase tracking-wider",
-            match ? "text-success/80" : "text-destructive/80"
-          )}
-        >
-          Verifikasi saldo
-        </p>
-        <p
-          className={cn(
-            "text-sm font-semibold",
-            match ? "text-success" : "text-destructive"
-          )}
-        >
-          {match
-            ? "Saldo cocok — seluruh transaksi terverifikasi"
-            : `Selisih Rp ${diff.toLocaleString("id-ID")} — lihat rincian di bawah`}
-        </p>
-      </div>
-      {/* Keep the raw numbers referenced so TS doesn't flag them as
-          unused — they're load-bearing for the invariant even when
-          we don't render them on the happy path. */}
-      <span className="sr-only">
-        Saldo awal Rp {openingBalance.toLocaleString("id-ID")}, saldo akhir Rp{" "}
-        {closingBalance.toLocaleString("id-ID")}.
-      </span>
-    </div>
-  );
 }
 
 function LifetimeBalancePanel({
@@ -645,9 +563,7 @@ function LifetimeBalancePanel({
       {!match && (
         <p className="text-xs text-destructive pt-1 leading-snug">
           Selisih: <strong>Rp {diff.toLocaleString("id-ID")}</strong>. Cek
-          baris di tabel cashflow di bawah — kemungkinan ada tx yang
-          nominalnya salah diedit, duplikat, atau hilang. Klik "Edit" untuk
-          memperbaiki.
+          daftar transaksi di bawah: kemungkinan ada baris yang nominalnya salah, dobel, atau hilang.
         </p>
       )}
     </div>

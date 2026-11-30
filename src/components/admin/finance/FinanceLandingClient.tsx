@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Banknote, ArrowRight, TrendingUp, Smartphone, Inbox, Users } from "lucide-react";
+import { Banknote, ArrowRight, TrendingUp, Smartphone, Inbox, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { formatIDR } from "@/lib/cashflow/format";
 import {
   getAccountSummaries,
@@ -55,14 +54,8 @@ const BU_AVAILABILITY: Record<string, boolean> = {
   Gritamora: false,
 };
 
-function formatDateRange(from: string, to: string): string {
-  const fmt = (s: string) =>
-    new Date(s + "T00:00:00").toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  return from === to ? fmt(from) : `${fmt(from)} — ${fmt(to)}`;
+function formatDate(s: string): string {
+  return new Date(s + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
 const BANK_LABELS: Record<BankCode, string> = {
@@ -125,202 +118,117 @@ export function FinanceLandingClient({
     router.push(`/admin/finance?bu=${encodeURIComponent(bu)}`);
   }
 
-  return (
-    <div className="space-y-5">
-      {/* Business unit tabs — hidden for non-admin (they only see
-          their assigned rekening, which is always under one BU). */}
-      {isAdmin && (
-      <div className="flex gap-2 flex-wrap">
-        {businessUnits.filter((bu) => BU_AVAILABILITY[bu] === true).map((bu) => {
-          const available = BU_AVAILABILITY[bu] ?? false;
-          const active = bu === activeBusinessUnit;
-          return (
-            <button
-              key={bu}
-              type="button"
-              onClick={() => handleBUChange(bu)}
-              disabled={!available}
-              className={cn(
-                "inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold border-2 transition",
-                active && available
-                  ? "bg-primary text-primary-foreground border-primary shadow-[0_4px_14px_-4px_rgba(0,90,101,0.45)]"
-                  : available
-                  ? "bg-card text-foreground border-border hover:border-primary/50"
-                  : "bg-muted text-muted-foreground border-border opacity-60 cursor-not-allowed"
-              )}
-            >
-              <Building2 size={14} />
-              {bu}
-              {!available && (
-                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-background/80 text-muted-foreground">
-                  Soon
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      )}
+  // Kas dan bank dipisah; rekening dompet (saldo selalu nol) dilipat supaya tidak ikut dibaca sebagai saldo.
+  const groups = [
+    { id: "bank", label: "Bank", items: visibleAccounts.filter((a) => a.bank !== "cash" && a.bank !== "other") },
+    { id: "kas", label: "Kas", items: visibleAccounts.filter((a) => a.bank === "cash") },
+  ].filter((g) => g.items.length > 0);
+  const others = visibleAccounts.filter((a) => a.bank === "other");
 
-      {/* Action bar */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="font-display text-lg font-semibold text-foreground">
-            {isAdmin ? `Rekening — ${activeBusinessUnit}` : "Rekening yang kamu akses"}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {isAdmin
-              ? `${visibleAccounts.length} rekening aktif. Rekening koran diinput lewat Claude Code.`
-              : `${visibleAccounts.length} rekening — hanya rekening yang di-assign ke kamu yang tampil di sini.`}
-          </p>
-        </div>
+  const navLink =
+    "inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+  function row(acc: AccountRow) {
+    const sum = summaries[acc.id];
+    const pending = !sum && summariesLoading;
+    const posHref = acc.defaultBranch === "Semarang" ? "/possemarang" : "/pospare";
+    return (
+      <li key={acc.id} className="flex items-center border-b border-border/60 last:border-0">
+        <Link
+          href={`/admin/finance/rekening/${acc.id}`}
+          className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 py-2 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-foreground">{acc.accountName}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {BANK_LABELS[acc.bank]}
+              {acc.accountNumber ? ` ${acc.accountNumber}` : ""}
+              {sum?.maxDate ? ` · data s/d ${formatDate(sum.maxDate)}` : ""}
+              {sum?.withdrawn && sum.withdrawn.count > 0 ? ` · dikurangi ${sum.withdrawn.count} pencairan` : ""}
+            </span>
+          </span>
+          {pending ? (
+            <span className="h-5 w-24 animate-pulse rounded bg-muted" aria-label="Menghitung saldo…" />
+          ) : (
+            <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
+              Rp {formatIDR(sum?.latestBalance ?? 0)}
+            </span>
+          )}
+          <ArrowRight size={14} aria-hidden className="shrink-0 text-muted-foreground" />
+        </Link>
+        {acc.posEnabled && (
+          <Link href={posHref} aria-label={`Buka POS ${acc.accountName}`} className="mr-2 inline-flex size-10 shrink-0 items-center justify-center rounded-md text-primary hover:bg-primary/10">
+            <Smartphone size={15} aria-hidden />
+          </Link>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {isAdmin ? (
+          <div role="group" aria-label="Unit bisnis" className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+            {businessUnits
+              .filter((bu) => BU_AVAILABILITY[bu] === true)
+              .map((bu) => (
+                <button
+                  key={bu}
+                  type="button"
+                  aria-pressed={bu === activeBusinessUnit}
+                  onClick={() => handleBUChange(bu)}
+                  className={cn(
+                    "h-9 whitespace-nowrap rounded-md px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    bu === activeBusinessUnit ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {bu}
+                </button>
+              ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Rekening yang kamu akses</p>
+        )}
         {isAdmin && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <Link
-            href={`/admin/finance/pnl?bu=${encodeURIComponent(activeBusinessUnit)}`}
-            aria-label="Profit & Loss"
-            className="group relative inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <TrendingUp size={18} aria-hidden />
-            <span aria-hidden className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100">Profit &amp; Loss</span>
-          </Link>
-          <Link
-            href="/admin/finance/assignments"
-            aria-label="Assignment queue"
-            className="group relative inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Inbox size={18} aria-hidden />
-            <span aria-hidden className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100">Assignment queue</span>
-          </Link>
-          <Link
-            href="/admin/finance/employees"
-            aria-label="Karyawan ke cabang"
-            className="group relative inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Users size={18} aria-hidden />
-            <span aria-hidden className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100">Karyawan → cabang</span>
-          </Link>
-        </div>
+          <nav aria-label="Halaman keuangan lain" className="flex flex-wrap gap-1.5">
+            <Link href={`/admin/finance/pnl?bu=${encodeURIComponent(activeBusinessUnit)}`} className={navLink}>
+              <TrendingUp size={14} aria-hidden /> Laba rugi
+            </Link>
+            <Link href="/admin/finance/assignments" className={navLink}>
+              <Inbox size={14} aria-hidden /> Perlu diisi
+            </Link>
+            <Link href="/admin/finance/employees" className={navLink}>
+              <Users size={14} aria-hidden /> Cabang karyawan
+            </Link>
+          </nav>
         )}
       </div>
 
-      {/* Accounts grid */}
       {visibleAccounts.length === 0 ? (
-        <div className="rounded-3xl border-2 border-dashed border-border p-10 text-center space-y-2">
-          <Banknote size={28} className="mx-auto text-muted-foreground" aria-hidden />
-          <p className="text-sm text-muted-foreground">
-            Belum ada rekening untuk {activeBusinessUnit}.
-          </p>
+        <div className="space-y-2 rounded-2xl border border-dashed border-border p-8 text-center">
+          <Banknote size={24} className="mx-auto text-muted-foreground" aria-hidden />
+          <p className="text-sm text-muted-foreground">Belum ada rekening untuk {activeBusinessUnit}.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {visibleAccounts.map((acc) => (
-            <Link
-              key={acc.id}
-              href={`/admin/finance/rekening/${acc.id}`}
-              className="group block rounded-3xl border border-border bg-card p-5 space-y-4 hover:border-primary/50 hover:shadow-[0_4px_20px_-8px_rgba(0,90,101,0.25)] transition"
-            >
-              <div className="min-w-0">
-                <p className="font-display text-base font-semibold text-foreground truncate">
-                  {acc.accountName}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5 font-mono">
-                  {BANK_LABELS[acc.bank]}
-                  {acc.accountNumber ? ` • ${acc.accountNumber}` : ""}
-                </p>
-              </div>
-
-              {/* Summary block — no nested link, the outer card is the
-                  navigation target. Actions (upload / manual / delete)
-                  all live inside the detail page, not here. */}
-              <div className="rounded-2xl border border-border/70 bg-background/50 p-3">
-                {(() => {
-                  const sum = summaries[acc.id];
-                  const pending = !sum && summariesLoading;
-                  return (
-                    <>
-                      <div className="space-y-0.5">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Saldo terakhir
-                        </p>
-                        {sum ? (
-                          <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
-                            Rp {formatIDR(sum.latestBalance)}
-                          </p>
-                        ) : pending ? (
-                          <span
-                            className="mt-1 block h-6 w-32 animate-pulse rounded-md bg-muted"
-                            aria-label="Menghitung saldo…"
-                          />
-                        ) : (
-                          <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
-                            Rp {formatIDR(0)}
-                          </p>
-                        )}
-                      </div>
-                      {sum?.withdrawn && sum.withdrawn.count > 0 && (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          Sudah dikurangi {sum.withdrawn.count} pencairan (Rp{" "}
-                          {formatIDR(sum.withdrawn.amount)}) + biaya pencairan
-                        </p>
-                      )}
-                      {sum ? (
-                        sum.minDate &&
-                        sum.maxDate && (
-                          <p className="mt-2 text-[11px] text-muted-foreground">
-                            Periode:{" "}
-                            <span className="text-foreground">
-                              {formatDateRange(sum.minDate, sum.maxDate)}
-                            </span>
-                          </p>
-                        )
-                      ) : pending ? (
-                        <span className="mt-2 block h-3 w-40 animate-pulse rounded bg-muted/70" />
-                      ) : null}
-                    </>
-                  );
-                })()}
-                <p className="mt-3 text-xs font-semibold text-primary inline-flex items-center gap-1 group-hover:gap-2 transition-all">
-                  Lihat cashflow
-                  <ArrowRight size={12} />
-                </p>
-              </div>
-
-              {/* POS shortcut — muncul hanya untuk rekening pos_enabled.
-                  Pakai <span role="button"> bukan <Link> untuk menghindari
-                  nested-anchor HTML yang invalid (card parent sudah Link). */}
-              {acc.posEnabled && (() => {
-                // Pare kanonik di /pospare; Semarang di /possemarang.
-                const posHref =
-                  acc.defaultBranch === "Semarang" ? "/possemarang" : "/pospare";
-                return (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    router.push(posHref);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      router.push(posHref);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 transition cursor-pointer"
-                >
-                  <Smartphone size={12} />
-                  Buka POS
-                </span>
-                );
-              })()}
-            </Link>
+        <>
+          {groups.map((g) => (
+            <section key={g.id} aria-label={g.label} className="space-y-1.5">
+              <h2 className="text-xs font-semibold text-muted-foreground">{g.label}</h2>
+              <ul className="overflow-hidden rounded-2xl border border-border bg-card">{g.items.map(row)}</ul>
+            </section>
           ))}
-        </div>
+          {others.length > 0 && (
+            <details className="space-y-1.5">
+              <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">
+                Lainnya ({others.length})
+              </summary>
+              <ul className="mt-1.5 overflow-hidden rounded-2xl border border-border bg-card">{others.map(row)}</ul>
+            </details>
+          )}
+          <p className="text-xs text-muted-foreground">Rekening koran diinput lewat Claude Code.</p>
+        </>
       )}
-
     </div>
   );
 }

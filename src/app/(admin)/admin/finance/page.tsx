@@ -8,7 +8,6 @@ import {
 } from "@/lib/actions/cashflow.actions";
 import { listMyAssignedBankAccountIds } from "@/lib/cashflow/access";
 import { listBusinessUnits } from "@/lib/actions/business-units.actions";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { FinanceLandingClient } from "@/components/admin/finance/FinanceLandingClient";
 import { RealtimeRefresher } from "@/components/shared/RealtimeRefresher";
 import type { BankCode } from "@/lib/cashflow/types";
@@ -86,7 +85,7 @@ export default async function AdminFinancePage({
   );
 
   return (
-    <div className="space-y-5 animate-fade-up">
+    <div className="space-y-4 animate-fade-up">
       {/* Live update saat ada tx baru / statement baru di-upload */}
       <RealtimeRefresher
         channel={`admin-finance-landing-${businessUnit}`}
@@ -98,10 +97,7 @@ export default async function AdminFinancePage({
         table="cashflow_statements"
         debounceMs={500}
       />
-      <PageHeader
-        title="Keuangan"
-        subtitle="Cashflow per rekening & per business unit"
-      />
+      <h1 className="font-display text-xl font-semibold text-foreground">Keuangan</h1>
       <FinanceLandingClient
         businessUnits={buNames}
         activeBusinessUnit={businessUnit}
