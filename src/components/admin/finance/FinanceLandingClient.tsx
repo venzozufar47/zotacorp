@@ -217,7 +217,7 @@ export function FinanceLandingClient({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4 [&>*]:max-w-96">
             {cards.map((acc) => {
               const sum = summaries[acc.id];
               return (

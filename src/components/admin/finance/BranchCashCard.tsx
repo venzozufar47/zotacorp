@@ -32,7 +32,7 @@ export function BranchCashCard(p: BranchCashCardProps) {
   const minus = parts.some((x) => x.value !== null && x.value < 0);
 
   return (
-    <div className="relative isolate flex min-h-44 flex-col justify-between gap-3 overflow-hidden rounded-3xl bg-foreground p-5 text-background transition-shadow focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 hover:shadow-lg">
+    <div className="relative isolate flex aspect-[85.6/53.98] w-full flex-col justify-between gap-2 overflow-hidden rounded-2xl bg-foreground p-4 text-background transition-shadow focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 hover:shadow-lg">
       <svg aria-hidden viewBox="0 0 320 200" preserveAspectRatio="xMaxYMid slice" className="pointer-events-none absolute inset-0 h-full w-full">
         <circle cx="300" cy="-6" r="104" fill="currentColor" opacity="0.07" />
         <g fill="none" stroke="currentColor" strokeWidth="1" opacity="0.12">
@@ -41,7 +41,7 @@ export function BranchCashCard(p: BranchCashCardProps) {
           <circle cx="294" cy="122" r="16" />
         </g>
       </svg>
-      <Link href={p.href} aria-label={`Lihat transaksi kas ${p.branch}`} className="absolute inset-0 z-10 rounded-3xl focus-visible:outline-none" />
+      <Link href={p.href} aria-label={`Lihat transaksi kas ${p.branch}`} className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-none" />
 
       <div className="relative">
         <p className="text-xs font-semibold uppercase tracking-widest opacity-80">Kas {p.branch}</p>

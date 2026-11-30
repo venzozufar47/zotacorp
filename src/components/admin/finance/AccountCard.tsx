@@ -122,7 +122,7 @@ export function AccountCard(p: AccountCardProps) {
           : undefined
       }
       className={cn(
-        "group relative isolate flex min-h-44 flex-col justify-between overflow-hidden rounded-3xl p-5 transition-shadow",
+        "group relative isolate flex aspect-[85.6/53.98] w-full flex-col justify-between overflow-hidden rounded-2xl p-5 transition-shadow",
         "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 hover:shadow-lg",
         isBank && (terang ? "text-foreground" : "text-primary-foreground"),
         p.kind === "kas" && "bg-foreground text-background",
@@ -131,7 +131,7 @@ export function AccountCard(p: AccountCardProps) {
     >
       {isBank ? <Motif bank={p.bank} /> : <Ornamen />}
       {/* Seluruh kartu bisa diklik; tombol POS berada di lapisan atasnya. */}
-      <Link href={p.href} aria-label={`Lihat transaksi ${p.name}`} className="absolute inset-0 z-10 rounded-3xl focus-visible:outline-none" />
+      <Link href={p.href} aria-label={`Lihat transaksi ${p.name}`} className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-none" />
 
       <div className="relative flex items-start justify-between gap-3">
         <Wordmark bank={p.bank} label={p.bankLabel} />
