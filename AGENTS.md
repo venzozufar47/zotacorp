@@ -17,3 +17,9 @@ Tabel baru di skema `public` dan `yeobo` otomatis ikut backup (`src/lib/backups/
 # Query Supabase
 
 Buat klien hanya lewat `src/lib/supabase/factory.ts` (ditegakkan ESLint). Klien itu mengambil halaman sisa otomatis, karena Data API memotong di 1.000 baris tanpa galat. Relasi tertanam (`select("*, anak(*)")`) tidak tercakup: bila satu induk bisa punya lebih dari 1.000 anak, query tabel anaknya langsung.
+# Kesalahan input tim
+
+Menemukan salah input tim pengadaan/kasir? Baca [`docs/KESALAHAN_INPUT.md`](docs/KESALAHAN_INPUT.md): laporkan dulu ke Owner, jangan diperbaiki sendiri, catat per orang.
+# Rekening koran
+
+Input dan koreksi rekening bank hanya lewat [`docs/REKENING_KORAN.md`](docs/REKENING_KORAN.md).
