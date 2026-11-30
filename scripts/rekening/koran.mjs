@@ -99,6 +99,9 @@ async function cek(namaRek, files, opt) {
       const putus = t.filter((x, i) => i && Math.abs(t[i - 1].runningBalance + x.credit - x.debit - x.runningBalance) > 1);
       if (putus.length) throw new Error(`Saldo tidak nyambung di ${f}: ${putus.length} baris, pertama ${putus[0].date} ${putus[0].description}`);
     }
+    // Ekspor Jago berhenti di 1000 baris walau judulnya menyebut rentang lebih panjang.
+    if (acct.bank === "jago" && t.length === 1000)
+      console.log(`PERINGATAN ${path.basename(f)}: tepat 1000 baris — kemungkinan terpotong, minta ekspor rentang lebih pendek.`);
     console.log(`${path.basename(f)}: ${t.length} baris, ${t[0].date} s/d ${t.at(-1).date}, saldo akhir ${adaSaldo ? rp(t.at(-1).runningBalance) : "-"}`);
     // File yang tumpang tindih: buang baris yang sudah ada dari file sebelumnya.
     const opsi = { ignoreBalance: !adaSaldo, ignoreDescription: true };
