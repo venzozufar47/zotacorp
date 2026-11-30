@@ -291,7 +291,7 @@ export default async function RekeningDetailPage({
           ? mayarEstimate.balance
           : latestBalance;
 
-  const manage = !account.claude_only && (!isAdmin || mode === "kelola");
+  const manage = !account.claude_only && account.bank !== "other" && (!isAdmin || mode === "kelola");
   let lockedMonths: string[] = [];
   let decisions: { bankLineId: string; reason: string; createdAt: string }[] = [];
   if (isAdmin) {
@@ -407,7 +407,7 @@ export default async function RekeningDetailPage({
         />
       )}
 
-      {isAdmin && !account.claude_only && (
+      {isAdmin && !account.claude_only && account.bank !== "other" && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Link
             href={manage ? `/admin/finance/rekening/${account.id}` : `/admin/finance/rekening/${account.id}?mode=kelola`}

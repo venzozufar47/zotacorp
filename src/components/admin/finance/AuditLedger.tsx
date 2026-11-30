@@ -19,6 +19,7 @@ import {
   filterFromParams,
   filterToParams,
   NO_VALUE,
+  TRANSFER_CATEGORY,
   periodRange,
   PERIODS,
   QUICK_VIEWS,
@@ -118,7 +119,7 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
 
   // Angka di pilihan kategori/cabang dihitung dari hasil filter lain, jadi tidak menjanjikan baris yang tidak ada.
   const categoryOptions = useMemo(
-    () => byCategory(applyFilter(rows, { ...filter, categories: [] })),
+    () => byCategory(applyFilter(rows, { ...filter, categories: [], transfers: true })),
     [rows, filter]
   );
   const branchOptions = useMemo(() => {
@@ -127,6 +128,15 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
       m.set(r.branch ?? NO_VALUE, (m.get(r.branch ?? NO_VALUE) ?? 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1]);
   }, [rows, filter]);
+
+  // Berapa baris pindah dana yang sedang tidak ditampilkan oleh filter ini.
+  const hiddenTransfers = useMemo(
+    () =>
+      filter.transfers || filter.categories.includes(TRANSFER_CATEGORY)
+        ? 0
+        : applyFilter(rows, { ...filter, transfers: true }).length - filtered.length,
+    [rows, filter, filtered]
+  );
 
   const activePeriod = PERIODS.find((p) => {
     const r = periodRange(p.id, today);
@@ -150,6 +160,7 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
     ...(filter.max !== null ? [{ label: `Maks ${rp(filter.max)}`, clear: { max: null } }] : []),
     ...(filter.query ? [{ label: `“${filter.query}”`, clear: { query: "" } }] : []),
     ...(filter.incomplete ? [{ label: "Belum lengkap", clear: { incomplete: false } }] : []),
+    ...(filter.transfers ? [{ label: "Termasuk pindah dana", clear: { transfers: false } }] : []),
   ];
 
   function exportCsv() {
@@ -319,6 +330,15 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
           </div>
         ))}
       </dl>
+
+      {hiddenTransfers > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {hiddenTransfers.toLocaleString("id-ID")} baris pindah dana tidak dihitung.{" "}
+          <button type="button" onClick={() => setFilter({ transfers: true })} className="font-semibold text-primary hover:underline">
+            Tampilkan
+          </button>
+        </p>
+      )}
 
       <div role="tablist" aria-label="Tampilan" className="flex gap-4 border-b border-border">
         {([

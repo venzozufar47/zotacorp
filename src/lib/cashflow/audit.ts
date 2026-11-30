@@ -36,7 +36,11 @@ export interface AuditFilter {
   query: string;
   /** Hanya baris tanpa kategori atau cabang. */
   incomplete: boolean;
+  /** Ikutkan pindah dana (Wealth Transfer). Bawaan tidak: bukan pemasukan atau belanja, hanya mengaburkan audit. */
+  transfers: boolean;
 }
+
+export const TRANSFER_CATEGORY = "Wealth Transfer";
 
 export const EMPTY_FILTER: AuditFilter = {
   from: "",
@@ -49,6 +53,7 @@ export const EMPTY_FILTER: AuditFilter = {
   max: null,
   query: "",
   incomplete: false,
+  transfers: false,
 };
 
 export const NO_VALUE = "(kosong)";
@@ -79,6 +84,8 @@ export function applyFilter<T extends AuditRow>(rows: T[], f: AuditFilter): T[] 
   const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
     if (!inRange(r, f)) return false;
+    // Memilih kategorinya secara langsung tetap menampilkannya.
+    if (!f.transfers && r.category === TRANSFER_CATEGORY && !f.categories.includes(TRANSFER_CATEGORY)) return false;
     if (f.direction === "masuk" && !(r.credit > 0)) return false;
     if (f.direction === "keluar" && !(r.debit > 0)) return false;
     if (f.categories.length && !f.categories.includes(r.category ?? NO_VALUE)) return false;
@@ -160,7 +167,7 @@ export const QUICK_VIEWS: QuickView[] = [
   { id: "penjualan", label: "Penjualan", categories: ["Sales", "Revenue"] },
   { id: "aset", label: "Aset", categories: ["Asset Investment"] },
   { id: "dividen", label: "Dividen", categories: ["Dividend"] },
-  { id: "transfer", label: "Pindah dana", categories: ["Wealth Transfer"] },
+  { id: "transfer", label: "Pindah dana", categories: [TRANSFER_CATEGORY] },
 ];
 
 export type PeriodId = "bulan-ini" | "bulan-lalu" | "3-bulan" | "tahun-ini" | "semua";
@@ -200,6 +207,7 @@ export function filterToParams(f: AuditFilter): URLSearchParams {
   if (f.max !== null) p.set("maks", String(f.max));
   if (f.query) p.set("cari", f.query);
   if (f.incomplete) p.set("kosong", "1");
+  if (f.transfers) p.set("pindah", "1");
   return p;
 }
 
@@ -221,6 +229,7 @@ export function filterFromParams(p: URLSearchParams): AuditFilter {
     max: num("maks"),
     query: p.get("cari") ?? "",
     incomplete: p.get("kosong") === "1",
+    transfers: p.get("pindah") === "1",
   };
 }
 

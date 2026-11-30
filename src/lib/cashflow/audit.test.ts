@@ -53,6 +53,14 @@ test("filter kategori, arah, nominal, dan semua kata pencarian", () => {
   assert.deepEqual(totals(rows), { count: 3, masuk: 900, keluar: 550, net: 350 });
 });
 
+test("pindah dana disembunyikan kecuali diminta atau dipilih kategorinya", () => {
+  const rows = [row({ id: "a", debit: 5 }), row({ id: "w", debit: 9, category: "Wealth Transfer" })];
+  const ids = (f: Partial<typeof EMPTY_FILTER>) => applyFilter(rows, { ...EMPTY_FILTER, ...f }).map((r) => r.id);
+  assert.deepEqual(ids({}), ["a"]);
+  assert.deepEqual(ids({ transfers: true }), ["a", "w"]);
+  assert.deepEqual(ids({ categories: ["Wealth Transfer"] }), ["w"]);
+});
+
 test("orang yang sama lewat dua bank terkumpul jadi satu penerima", () => {
   const a = row({ sourceDestination: "NISA ALYA ALMAIDAH BRI 017201100215508", debit: 10 });
   const b = row({ sourceDestination: "NISA ALYA ALMAIDAH ShopeePay 085856115482", debit: 5 });
