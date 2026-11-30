@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 import { Banknote, TrendingUp, Inbox, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountCard } from "./AccountCard";
+import { BranchCashCard } from "./BranchCashCard";
+import { getAllCashPositions } from "@/lib/actions/procurement-wallet.actions";
+import { getShopeeWallet } from "@/lib/actions/procurement-shopee.actions";
+import { walletName } from "@/lib/procurement/wallet-label";
 import {
   getAccountSummaries,
   type AccountSummary,
@@ -116,6 +120,43 @@ export function FinanceLandingClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey]);
 
+  // Kas cabang Haengbocake tampil sebagai tiga kantong (laci, uang pengadaan, Shopee/Seabank). Wadah pembukuan
+  // "Dompet Pengadaan" bukan uang sungguhan, jadi tidak jadi kartu sendiri.
+  const branchCash = isAdmin && activeBusinessUnit === "Haengbocake"
+    ? visibleAccounts.filter((a) => a.bank === "cash" && (a.defaultBranch === "Pare" || a.defaultBranch === "Semarang"))
+    : [];
+  const branchIds = new Set(branchCash.map((a) => a.id));
+  const notaAccount = (branch: string) =>
+    visibleAccounts.find((a) => a.bank === "other" && a.defaultBranch === branch) ?? null;
+  const cards = visibleAccounts.filter((a) => !branchIds.has(a.id) && !(isAdmin && a.bank === "other"));
+
+  const [pockets, setPockets] = useState<Record<string, { laci: number | null; pengadaan: number | null; dompet: number | null }> | null>(null);
+  const hasBranchCash = branchCash.length > 0;
+  useEffect(() => {
+    if (!hasBranchCash) return;
+    let active = true;
+    Promise.all([
+      getAllCashPositions(),
+      getShopeeWallet("Haengbocake Pare"),
+      getShopeeWallet("Haengbocake Semarang"),
+    ]).then(([pos, pare, smg]) => {
+      if (!active) return;
+      const next: Record<string, { laci: number | null; pengadaan: number | null; dompet: number | null }> = {};
+      for (const [branch, wallet] of [["Pare", pare], ["Semarang", smg]] as const) {
+        const p = pos.ok ? pos.data?.find((x) => x.businessUnit === `Haengbocake ${branch}`) : undefined;
+        next[branch] = {
+          laci: p?.drawer.balance ?? null,
+          pengadaan: p?.procurementBalance ?? null,
+          dompet: wallet.ok && wallet.data ? wallet.data.balance : null,
+        };
+      }
+      setPockets(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasBranchCash]);
+
   function handleBUChange(bu: string) {
     if (!BU_AVAILABILITY[bu]) return;
     router.push(`/admin/finance?bu=${encodeURIComponent(bu)}`);
@@ -172,7 +213,25 @@ export function FinanceLandingClient({
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {visibleAccounts.map((acc) => {
+            {branchCash.map((acc) => {
+              const branch = acc.defaultBranch as string;
+              const nota = notaAccount(branch);
+              return (
+                <BranchCashCard
+                  key={acc.id}
+                  branch={branch}
+                  href={`/admin/finance/rekening/${acc.id}`}
+                  notaHref={nota ? `/admin/finance/rekening/${nota.id}` : null}
+                  posHref={branch === "Semarang" ? "/possemarang" : "/pospare"}
+                  walletName={walletName(`Haengbocake ${branch}`)}
+                  loading={pockets === null}
+                  laci={pockets?.[branch]?.laci ?? null}
+                  pengadaan={pockets?.[branch]?.pengadaan ?? null}
+                  dompet={pockets?.[branch]?.dompet ?? null}
+                />
+              );
+            })}
+            {cards.map((acc) => {
               const sum = summaries[acc.id];
               return (
                 <AccountCard
