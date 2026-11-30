@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarDays, ChevronDown } from "lucide-react";
 import type { PnLReport } from "@/lib/cashflow/pnl";
+import { gabungMamaya } from "@/lib/cashflow/pnl-mamaya";
 import {
   MonthRangePicker,
   formatYM,
@@ -73,6 +74,10 @@ export function PnLClient({
   const [fromStr, setFromStr] = useState(ymString(from));
   const [toStr, setToStr] = useState(ymString(to));
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  // Ringkasan, grafik, dan tabel Haengbocake: Mamaya dilebur ke Semarang. Editor alokasi tetap pakai laporan asli.
+  const mamayaDigabung = businessUnit === "Haengbocake";
+  const view = useMemo(() => (mamayaDigabung ? gabungMamaya(report) : report), [report, mamayaDigabung]);
 
   // Count unallocated / unbalanced across the range for banner.
   const unallocatedByMonth = useMemo(() => {
@@ -187,13 +192,13 @@ export function PnLClient({
 
       {/* Sankey income statement — summary satu pandangan
           (revenue → gross → op → net dividen / retained). */}
-      <PnLSankey report={report} />
+      <PnLSankey report={view} mamayaDigabung={mamayaDigabung} />
 
       {/* Charts */}
-      <PnLCharts report={report} />
+      <PnLCharts report={view} mamayaDigabung={mamayaDigabung} />
 
       {/* Main PnL table */}
-      <PnLTable report={report} nonOperatingCategories={nonOperatingCategories} />
+      <PnLTable report={view} nonOperatingCategories={nonOperatingCategories} mamayaDigabung={mamayaDigabung} />
 
       {/* Pusat allocation editor — shown below since it's the action
           admin takes to fix the warning banner above. */}

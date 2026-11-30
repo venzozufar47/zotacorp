@@ -9,6 +9,8 @@ import { formatDateID } from "@/lib/utils/date-formats";
 interface Props {
   report: PnLReport;
   nonOperatingCategories: string[];
+  /** `report` sudah lewat `gabungMamaya`: kolom Semarang sudah termasuk Mamaya, kolom Mamaya disembunyikan. */
+  mamayaDigabung?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -59,7 +61,7 @@ function monthLabel(year: number, month: number): string {
  * Non-operating categories are rendered in a separate sub-block so
  * they visually don't muddle the operating-profit line.
  */
-export function PnLTable({ report }: Props) {
+export function PnLTable({ report, mamayaDigabung }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [unit, setUnit] = useState<DisplayUnit>("full");
   const toggle = (key: string) => {
@@ -145,7 +147,11 @@ export function PnLTable({ report }: Props) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-xs border-separate border-spacing-0 min-w-[1200px]">
+        <table
+          className={
+            "w-full text-xs border-separate border-spacing-0 " + (mamayaDigabung ? "min-w-[900px]" : "min-w-[1200px]")
+          }
+        >
           <thead>
             <tr className="text-muted-foreground uppercase tracking-wider bg-muted/60">
               <th className="w-8 border-b border-border"></th>
@@ -156,7 +162,7 @@ export function PnLTable({ report }: Props) {
                 colSpan={3}
                 className="text-center font-semibold px-3 py-2 border-b border-l border-border"
               >
-                Semarang
+                {mamayaDigabung ? "Semarang + Mamaya" : "Semarang"}
               </th>
               <th
                 colSpan={3}
@@ -164,12 +170,14 @@ export function PnLTable({ report }: Props) {
               >
                 Pare
               </th>
-              <th
-                colSpan={3}
-                className="text-center font-semibold px-3 py-2 border-b border-l border-border"
-              >
-                Mamaya
-              </th>
+              {!mamayaDigabung && (
+                <th
+                  colSpan={3}
+                  className="text-center font-semibold px-3 py-2 border-b border-l border-border"
+                >
+                  Mamaya
+                </th>
+              )}
               <th className="text-right font-semibold px-3 py-2.5 border-b border-l border-border w-36">
                 Net Dividen (Company)
               </th>
@@ -195,15 +203,19 @@ export function PnLTable({ report }: Props) {
               <th className="text-right font-semibold px-3 py-2 border-b border-l border-border/40 w-24">
                 Profit Op.
               </th>
-              <th className="text-right font-semibold px-3 py-2 border-b border-l border-border w-24">
-                Revenue
-              </th>
-              <th className="text-right font-semibold px-3 py-2 border-b border-l border-border/40 w-24">
-                Expense
-              </th>
-              <th className="text-right font-semibold px-3 py-2 border-b border-l border-border/40 w-24">
-                Profit Op.
-              </th>
+              {!mamayaDigabung && (
+                <>
+                  <th className="text-right font-semibold px-3 py-2 border-b border-l border-border w-24">
+                    Revenue
+                  </th>
+                  <th className="text-right font-semibold px-3 py-2 border-b border-l border-border/40 w-24">
+                    Expense
+                  </th>
+                  <th className="text-right font-semibold px-3 py-2 border-b border-l border-border/40 w-24">
+                    Profit Op.
+                  </th>
+                </>
+              )}
               <th className="border-b border-l border-border"></th>
             </tr>
           </thead>
@@ -219,6 +231,7 @@ export function PnLTable({ report }: Props) {
                   isOpen={isOpen}
                   onToggle={() => toggle(key)}
                   unit={unit}
+                  mamayaDigabung={mamayaDigabung}
                 />
               );
             })}
@@ -226,7 +239,7 @@ export function PnLTable({ report }: Props) {
             <tr className="bg-primary/5 font-bold">
               <td className="border-t-2 border-border"></td>
               <td className="px-3 py-2.5 border-t-2 border-border">Total</td>
-              <AmountTd value={grand.smgRev} unit={unit} />
+              <AmountTd value={grand.smgRev} unit={unit} mamaya={mamayaDigabung ? grand.mamayaRev : 0} />
               <AmountTd value={-grand.smgExp} tone="destructive" unit={unit} />
               <AmountTd
                 value={grand.smgProfit}
@@ -242,14 +255,18 @@ export function PnLTable({ report }: Props) {
                 strong
                 unit={unit}
               />
-              <AmountTd value={grand.mamayaRev} unit={unit} />
-              <AmountTd value={-grand.mamayaExp} tone="destructive" unit={unit} />
-              <AmountTd
-                value={grand.mamayaProfit}
-                tone={grand.mamayaProfit >= 0 ? "success" : "destructive"}
-                strong
-                unit={unit}
-              />
+              {!mamayaDigabung && (
+                <>
+                  <AmountTd value={grand.mamayaRev} unit={unit} />
+                  <AmountTd value={-grand.mamayaExp} tone="destructive" unit={unit} />
+                  <AmountTd
+                    value={grand.mamayaProfit}
+                    tone={grand.mamayaProfit >= 0 ? "success" : "destructive"}
+                    strong
+                    unit={unit}
+                  />
+                </>
+              )}
               <AmountTd
                 value={grand.totalNetDiv}
                 tone={grand.totalNetDiv >= 0 ? "success" : "destructive"}
@@ -270,7 +287,9 @@ function FragmentRow({
   isOpen,
   onToggle,
   unit,
+  mamayaDigabung,
 }: {
+  mamayaDigabung?: boolean;
   rowKey: string;
   month: PnLMonth;
   isOpen: boolean;
@@ -301,7 +320,7 @@ function FragmentRow({
             </span>
           )}
         </td>
-        <AmountTd value={sem.operatingRevenue} unit={unit} />
+        <AmountTd value={sem.operatingRevenue} unit={unit} mamaya={mamayaDigabung ? mamaya.operatingRevenue : 0} />
         <AmountTd value={-sem.operatingExpense} tone="destructive" unit={unit} />
         <AmountTd
           value={sem.operatingProfit}
@@ -317,14 +336,18 @@ function FragmentRow({
           strong
           unit={unit}
         />
-        <AmountTd value={mamaya.operatingRevenue} unit={unit} />
-        <AmountTd value={-mamaya.operatingExpense} tone="destructive" unit={unit} />
-        <AmountTd
-          value={mamaya.operatingProfit}
-          tone={mamaya.operatingProfit >= 0 ? "success" : "destructive"}
-          strong
-          unit={unit}
-        />
+        {!mamayaDigabung && (
+          <>
+            <AmountTd value={mamaya.operatingRevenue} unit={unit} />
+            <AmountTd value={-mamaya.operatingExpense} tone="destructive" unit={unit} />
+            <AmountTd
+              value={mamaya.operatingProfit}
+              tone={mamaya.operatingProfit >= 0 ? "success" : "destructive"}
+              strong
+              unit={unit}
+            />
+          </>
+        )}
         <AmountTd
           value={month.companyNetDividen}
           tone={month.companyNetDividen >= 0 ? "success" : "destructive"}
@@ -334,12 +357,17 @@ function FragmentRow({
       </tr>
       {isOpen && (
         <tr className="bg-muted/20">
-          {/* colSpan = total kolom tabel: chevron + bulan + 3×(Semarang/Pare/Mamaya) + netDividen = 1+1+3+3+3+1 */}
-          <td colSpan={12} className="p-0">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-0 divide-y md:divide-y-0 md:divide-x divide-border/60 min-w-0">
-              <BranchDetail label="Semarang" branch={sem} unit={unit} />
+          {/* colSpan = total kolom tabel: chevron + bulan + 3 per kolom cabang + netDividen */}
+          <td colSpan={mamayaDigabung ? 9 : 12} className="p-0">
+            <div
+              className={
+                "grid grid-cols-1 gap-0 divide-y md:divide-y-0 md:divide-x divide-border/60 min-w-0 " +
+                (mamayaDigabung ? "md:grid-cols-2" : "md:grid-cols-3")
+              }
+            >
+              <BranchDetail label={mamayaDigabung ? "Semarang + Mamaya" : "Semarang"} branch={sem} unit={unit} />
               <BranchDetail label="Pare" branch={pare} unit={unit} />
-              <BranchDetail label="Mamaya" branch={mamaya} unit={unit} />
+              {!mamayaDigabung && <BranchDetail label="Mamaya" branch={mamaya} unit={unit} />}
             </div>
             {month.companyNetDividenByCategory.length > 0 ? (
               <div className="border-t border-border/60 p-3 bg-background/40">
@@ -655,7 +683,10 @@ function AmountTd({
   tone,
   strong,
   unit = "full",
+  mamaya = 0,
 }: {
+  /** Porsi pendapatan Mamaya di dalam `value`, ditulis kecil di bawahnya. */
+  mamaya?: number;
   value: number;
   tone?: "success" | "destructive" | "neutral";
   strong?: boolean;
@@ -670,5 +701,12 @@ function AmountTd({
       ? "text-destructive"
       : "text-foreground",
   ].join(" ");
-  return <td className={cls}>{formatIDR(value, unit)}</td>;
+  return (
+    <td className={cls}>
+      {formatIDR(value, unit)}
+      {mamaya !== 0 && (
+        <span className="block text-[10px] font-normal text-muted-foreground">Mamaya {formatIDR(mamaya, unit)}</span>
+      )}
+    </td>
+  );
 }

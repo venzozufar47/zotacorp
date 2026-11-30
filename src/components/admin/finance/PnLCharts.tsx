@@ -18,6 +18,8 @@ import type { PnLReport } from "@/lib/cashflow/pnl";
 
 interface Props {
   report: PnLReport;
+  /** `report` sudah lewat `gabungMamaya`: angka Semarang sudah termasuk Mamaya. */
+  mamayaDigabung?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -69,7 +71,7 @@ function formatTooltip(value: unknown): string {
  *   2. Line chart — monthly operating revenue per branch
  * Both use recharts' ResponsiveContainer so they scale with viewport.
  */
-export function PnLCharts({ report }: Props) {
+export function PnLCharts({ report, mamayaDigabung }: Props) {
   const data = report.months.map((m) => ({
     month: `${MONTH_NAMES[m.month - 1]} ${String(m.year).slice(-2)}`,
     semarangProfit: m.byBranch.Semarang.operatingProfit,
@@ -170,11 +172,11 @@ export function PnLCharts({ report }: Props) {
                   Dividen (company-wide). */}
               <Bar
                 dataKey="semarangProfit"
-                name="Semarang"
+                name={mamayaDigabung ? "Semarang + Mamaya" : "Semarang"}
                 fill="#1d4ed8"
               />
               <Bar dataKey="pareProfit" name="Pare" fill="#be185d" />
-              <Bar dataKey="mamayaProfit" name="Mamaya" fill="#7c3aed" />
+              {!mamayaDigabung && <Bar dataKey="mamayaProfit" name="Mamaya" fill="#7c3aed" />}
             </BarChart>
           </ResponsiveContainer>
         </div>

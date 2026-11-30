@@ -21,6 +21,8 @@ type SankeyScope = "all" | "Haengbocake" | "Semarang" | "Pare" | "Mamaya";
 
 interface Props {
   report: PnLReport;
+  /** `report` sudah lewat `gabungMamaya`: angka Semarang sudah termasuk Mamaya. */
+  mamayaDigabung?: boolean;
 }
 
 const COGS_CATEGORY = "Cost of Goods Sold";
@@ -92,7 +94,7 @@ interface Flow {
   c: "rev" | "profit" | "exp" | "other" | "ink";
 }
 
-export function PnLSankey({ report }: Props) {
+export function PnLSankey({ report, mamayaDigabung }: Props) {
   const [scope, setScope] = useState<SankeyScope>("all");
 
   const computed = useMemo(() => {
@@ -115,7 +117,7 @@ export function PnLSankey({ report }: Props) {
       }
       const branches =
         scope === "all"
-          ? [m.byBranch.Semarang, m.byBranch.Pare, m.byBranch.Mamaya]
+          ? [m.byBranch.Semarang, m.byBranch.Pare, ...(mamayaDigabung ? [] : [m.byBranch.Mamaya])]
           : scope === "Haengbocake"
             ? [m.byBranch.Semarang, m.byBranch.Pare]
             : [m.byBranch[scope]];
@@ -193,7 +195,7 @@ export function PnLSankey({ report }: Props) {
       shortfall,
       retained,
     };
-  }, [report, scope]);
+  }, [report, scope, mamayaDigabung]);
 
   // Jika belum ada revenue sama sekali, tampilkan placeholder dan
   // skip geometry calculation (yang akan bagi-nol pada PX_PER_UNIT).
@@ -736,11 +738,14 @@ export function PnLSankey({ report }: Props) {
           {periodLabel(report.from, report.to)}
           {scope === "Haengbocake" ? " · Semarang + Pare (tanpa Mamaya)" : ""}
           {scope === "Semarang" || scope === "Pare" || scope === "Mamaya"
-            ? ` · cabang ${scope}`
+            ? ` · cabang ${scope}${mamayaDigabung && scope === "Semarang" ? " (termasuk Mamaya)" : ""}`
             : ""}
         </div>
         <div className="sankey-scope">
-          {(["all", "Haengbocake", "Semarang", "Pare", "Mamaya"] as const).map((s) => (
+          {(mamayaDigabung
+            ? (["all", "Semarang", "Pare"] as const)
+            : (["all", "Haengbocake", "Semarang", "Pare", "Mamaya"] as const)
+          ).map((s) => (
             <button
               key={s}
               type="button"
