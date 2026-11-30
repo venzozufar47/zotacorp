@@ -339,7 +339,7 @@ export default async function RekeningDetailPage({
   const branch = account.default_branch;
   if (isAdmin && !manage && account.bank === "cash" && account.business_unit === "Haengbocake" && (branch === "Pare" || branch === "Semarang")) {
     const brand = `Haengbocake ${branch}`;
-    const [{ data: lines }, { data: dompet }] = await Promise.all([
+    const [{ data: lines }, { data: dompet }, { data: shiftExpenses }] = await Promise.all([
       supabase
         .from("procurement_purchase_lines" as never)
         .select("cashflow_transaction_id, procurement_purchases!inner(business_unit, money_source)")
@@ -347,12 +347,15 @@ export default async function RekeningDetailPage({
         .not("cashflow_transaction_id", "is", null)
         .order("id"),
       supabase.from("bank_accounts").select("id").eq("bank", "other").eq("business_unit", "Haengbocake").eq("default_branch", branch).maybeSingle(),
+      supabase.from("pos_shift_expenses" as never).select("cashflow_transaction_id").not("cashflow_transaction_id", "is", null).order("id"),
     ]);
-    const sourceByTx = new Map(
+    const sourceByTx = new Map<string, string>(
       ((lines ?? []) as unknown as { cashflow_transaction_id: string; procurement_purchases: { money_source: string } }[]).map(
         (l) => [l.cashflow_transaction_id, l.procurement_purchases.money_source === "laci" ? "Laci" : "Pengadaan"]
       )
     );
+    for (const e of (shiftExpenses ?? []) as unknown as { cashflow_transaction_id: string }[])
+      sourceByTx.set(e.cashflow_transaction_id, "Laci");
     let walletRows: TxRow[] = [];
     if (dompet) {
       const { data } = await supabase

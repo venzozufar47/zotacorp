@@ -154,6 +154,9 @@ export function FinanceLandingClient({
         };
       }
       setPockets(next);
+    }).catch(() => {
+      // Kosong = tiap saldo tampil "—" dan total "Belum lengkap".
+      if (active) setPockets({});
     });
     return () => {
       active = false;

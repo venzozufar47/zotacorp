@@ -315,9 +315,9 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
 
         {activeChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
-            {activeChips.map((c) => (
+            {activeChips.map((c, i) => (
               <button
-                key={c.label}
+                key={`${i}-${c.label}`}
                 type="button"
                 onClick={() => setFilter(c.clear)}
                 aria-label={`Hapus filter ${c.label}`}
