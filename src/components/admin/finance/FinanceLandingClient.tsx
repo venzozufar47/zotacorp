@@ -225,6 +225,7 @@ export function FinanceLandingClient({
                   key={acc.id}
                   href={`/admin/finance/rekening/${acc.id}`}
                   name={acc.accountName}
+                  bank={acc.bank}
                   bankLabel={BANK_LABELS[acc.bank]}
                   kind={acc.bank === "cash" ? "kas" : acc.bank === "other" ? "dompet" : "bank"}
                   accountNumber={acc.accountNumber}
