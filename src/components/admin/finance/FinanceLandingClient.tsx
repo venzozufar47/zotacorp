@@ -125,10 +125,15 @@ export function FinanceLandingClient({
   const branchCash = isAdmin && activeBusinessUnit === "Haengbocake"
     ? visibleAccounts.filter((a) => a.bank === "cash" && (a.defaultBranch === "Pare" || a.defaultBranch === "Semarang"))
     : [];
+  // Urutan tampil: Jago, Mandiri, rekening lain, lalu kas Semarang dan Pare.
+  branchCash.sort((a, b) => (b.defaultBranch ?? "").localeCompare(a.defaultBranch ?? ""));
+  const urutan = (bank: string) => (bank === "jago" ? 0 : bank === "mandiri" ? 1 : bank === "cash" ? 3 : 2);
   const branchIds = new Set(branchCash.map((a) => a.id));
   const notaAccount = (branch: string) =>
     visibleAccounts.find((a) => a.bank === "other" && a.defaultBranch === branch) ?? null;
-  const cards = visibleAccounts.filter((a) => !branchIds.has(a.id) && !(isAdmin && a.bank === "other"));
+  const cards = visibleAccounts
+    .filter((a) => !branchIds.has(a.id) && !(isAdmin && a.bank === "other"))
+    .sort((a, b) => urutan(a.bank) - urutan(b.bank));
 
   const [pockets, setPockets] = useState<Record<string, { laci: number | null; pengadaan: number | null; dompet: number | null }> | null>(null);
   const hasBranchCash = branchCash.length > 0;
@@ -213,24 +218,6 @@ export function FinanceLandingClient({
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {branchCash.map((acc) => {
-              const branch = acc.defaultBranch as string;
-              const nota = notaAccount(branch);
-              return (
-                <BranchCashCard
-                  key={acc.id}
-                  branch={branch}
-                  href={`/admin/finance/rekening/${acc.id}`}
-                  notaHref={nota ? `/admin/finance/rekening/${nota.id}` : null}
-                  posHref={branch === "Semarang" ? "/possemarang" : "/pospare"}
-                  walletName={walletName(`Haengbocake ${branch}`)}
-                  loading={pockets === null}
-                  laci={pockets?.[branch]?.laci ?? null}
-                  pengadaan={pockets?.[branch]?.pengadaan ?? null}
-                  dompet={pockets?.[branch]?.dompet ?? null}
-                />
-              );
-            })}
             {cards.map((acc) => {
               const sum = summaries[acc.id];
               return (
@@ -250,6 +237,24 @@ export function FinanceLandingClient({
                       : null
                   }
                   posHref={acc.posEnabled ? (acc.defaultBranch === "Semarang" ? "/possemarang" : "/pospare") : null}
+                />
+              );
+            })}
+            {branchCash.map((acc) => {
+              const branch = acc.defaultBranch as string;
+              const nota = notaAccount(branch);
+              return (
+                <BranchCashCard
+                  key={acc.id}
+                  branch={branch}
+                  href={`/admin/finance/rekening/${acc.id}`}
+                  notaHref={nota ? `/admin/finance/rekening/${nota.id}` : null}
+                  posHref={branch === "Semarang" ? "/possemarang" : "/pospare"}
+                  walletName={walletName(`Haengbocake ${branch}`)}
+                  loading={pockets === null}
+                  laci={pockets?.[branch]?.laci ?? null}
+                  pengadaan={pockets?.[branch]?.pengadaan ?? null}
+                  dompet={pockets?.[branch]?.dompet ?? null}
                 />
               );
             })}
