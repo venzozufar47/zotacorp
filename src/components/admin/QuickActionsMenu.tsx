@@ -16,6 +16,7 @@ import { UploadStatementDialog } from "@/components/admin/finance/UploadStatemen
 import type { BankCode } from "@/lib/cashflow/types";
 
 interface BankAccountRow {
+  claude_only: boolean;
   id: string;
   business_unit: string;
   bank: BankCode;
@@ -100,7 +101,8 @@ export function QuickActionsMenu() {
   const grouped = useMemo(() => {
     const map = new Map<string, BankAccountRow[]>();
     for (const a of accounts ?? []) {
-      if (!a.is_active) continue;
+      // Rekening yang diinput lewat Claude Code tidak ditawarkan untuk upload.
+      if (!a.is_active || a.claude_only) continue;
       const bu = a.business_unit || "—";
       const arr = map.get(bu) ?? [];
       arr.push(a);

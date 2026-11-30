@@ -75,7 +75,7 @@ export default async function RekeningDetailPage({
   const { data: account } = await supabase
     .from("bank_accounts")
     .select(
-      "id, business_unit, bank, account_name, account_number, is_active, pdf_password, source_url, source_sheet, last_synced_at, default_branch, custom_categories, pos_enabled"
+      "id, business_unit, bank, account_name, account_number, is_active, pdf_password, source_url, source_sheet, last_synced_at, default_branch, custom_categories, pos_enabled, claude_only"
     )
     .eq("id", id)
     .maybeSingle();
@@ -403,6 +403,7 @@ export default async function RekeningDetailPage({
               ? (account.custom_categories as string[])
               : [...resolvePresets(account).credit],
           posEnabled: account.pos_enabled,
+          claudeOnly: account.claude_only,
         }}
         presets={resolvePresets(account)}
         isAdmin={isAdmin}
@@ -436,6 +437,7 @@ export default async function RekeningDetailPage({
         categoryPresets={resolvePresets(account)}
         bankAccountId={account.id}
         bank={account.bank}
+        readOnly={account.claude_only}
       />
 
     </div>

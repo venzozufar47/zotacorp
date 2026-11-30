@@ -933,6 +933,7 @@ export type Database = {
           business_unit: string
           created_at: string
           created_by: string | null
+          claude_only: boolean
           custom_categories: Json | null
           daily_revenue_target: number | null
           default_branch: string | null
@@ -966,6 +967,7 @@ export type Database = {
           business_unit: string
           created_at?: string
           created_by?: string | null
+          claude_only?: boolean
           custom_categories?: Json | null
           daily_revenue_target?: number | null
           default_branch?: string | null
@@ -999,6 +1001,7 @@ export type Database = {
           business_unit?: string
           created_at?: string
           created_by?: string | null
+          claude_only?: boolean
           custom_categories?: Json | null
           daily_revenue_target?: number | null
           default_branch?: string | null

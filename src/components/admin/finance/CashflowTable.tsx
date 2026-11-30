@@ -70,6 +70,8 @@ interface Props {
   /** Bank code — controls which columns render (cash hides
    *  sumber/tujuan + detail transaksi since those are empty). */
   bank: string;
+  /** Sembunyikan semua tombol ubah (rekening yang hanya diubah lewat Claude Code). */
+  readOnly?: boolean;
 }
 
 
@@ -97,6 +99,7 @@ export function CashflowTable({
   categoryPresets,
   bankAccountId,
   bank,
+  readOnly = false,
 }: Props) {
   // Adaptive columns (data-driven, non-editing-dependent).
   // For BCA CSV, source/details/notes/balance are always null.
@@ -637,7 +640,7 @@ export function CashflowTable({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {!editing ? (
+          {readOnly ? null : !editing ? (
             <>
               {/* Always show the wand even when every row already has
                   category + branch filled — admin may have just
@@ -967,6 +970,7 @@ export function CashflowTable({
           <table className="w-full text-xs border-separate border-spacing-0">
             <thead className="text-muted-foreground uppercase tracking-wider">
               <tr>
+                {!readOnly && (
                 <Th className="w-8 text-center">
                   {/* Select-all toggles every row on the current page.
                       Indeterminate when some but not all page rows are
@@ -998,6 +1002,7 @@ export function CashflowTable({
                     className="cursor-pointer accent-primary"
                   />
                 </Th>
+                )}
                 <Th className="w-28">Tanggal & Jam</Th>
                 {showDescription && <Th className="w-72">Keterangan</Th>}
                 {showSource && <Th className="w-56">Sumber / Tujuan</Th>}
@@ -1051,6 +1056,7 @@ export function CashflowTable({
                     {/* Per-row select checkbox. New (unsaved) rows can
                         still be ticked, but the batch action skips
                         them since they have no DB id. */}
+                    {!readOnly && (
                     <Td className="text-center">
                       <input
                         type="checkbox"
@@ -1060,6 +1066,7 @@ export function CashflowTable({
                         className="cursor-pointer accent-primary"
                       />
                     </Td>
+                    )}
                     {/* Tanggal & Jam */}
                     <Td>
                       {editing ? (

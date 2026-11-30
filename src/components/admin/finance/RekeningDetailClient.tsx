@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
 import {
   Upload,
   Pencil,
-  Trash2,
   Wand2,
   RefreshCw,
   MapPin,
@@ -19,7 +18,7 @@ import { UploadStatementDialog } from "./UploadStatementDialog";
 import { ManualTransactionDialog } from "./ManualTransactionDialog";
 import { AssignUsersDialog } from "./AssignUsersDialog";
 import { CustomCategoriesDialog } from "./CustomCategoriesDialog";
-import { deleteBankAccount, syncCashSheet } from "@/lib/actions/cashflow.actions";
+import { syncCashSheet } from "@/lib/actions/cashflow.actions";
 import type { BankCode } from "@/lib/cashflow/types";
 import type { CategoryPresets } from "@/lib/cashflow/categories";
 
@@ -43,6 +42,8 @@ interface Account {
   customCategories: string[];
   /** POS-enabled → boleh assign user dengan scope 'pos_only'. */
   posEnabled: boolean;
+  /** Barisnya hanya diubah lewat Claude Code (dijaga database): tombol ubah disembunyikan. */
+  claudeOnly: boolean;
 }
 
 interface Props {
@@ -68,21 +69,19 @@ export function RekeningDetailClient({ account, presets, isAdmin }: Props) {
   const [assignOpen, setAssignOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [pending, startTransition] = useTransition();
 
   // Per-rekening profile flags.
   const isCash = account.bank === "cash";
   const hasSheetSource =
     !isCash && Boolean(account.sourceUrl && account.sourceSheet);
-  const showUploadButton = !isCash && !hasSheetSource;
+  const showUploadButton = !isCash && !hasSheetSource && !account.claudeOnly;
   // Admin-only manage buttons: rules, delete, assign. Non-admin
   // assignees get Input manual + CashflowTable edit mode only.
-  const showRulesLink = isAdmin && !isCash;
+  const showRulesLink = isAdmin && !isCash && !account.claudeOnly;
   // Tombol assign muncul kalau admin + rekening bisa di-delegasikan
   // (cash untuk scope full, atau pos_enabled untuk scope pos_only).
   const showAssignButton = isAdmin && (isCash || account.posEnabled);
   const showEditCategoriesButton = isAdmin && isCash;
-  const showDeleteButton = isAdmin;
 
   async function handleSync() {
     setSyncing(true);
@@ -100,25 +99,6 @@ export function RekeningDetailClient({ account, presets, isAdmin }: Props) {
     } finally {
       setSyncing(false);
     }
-  }
-
-  function handleDelete() {
-    if (
-      !confirm(
-        `Hapus rekening "${account.accountName}" beserta semua transaksinya? Tidak bisa di-undo.`
-      )
-    ) {
-      return;
-    }
-    startTransition(async () => {
-      const res = await deleteBankAccount(account.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success("Rekening dihapus");
-      router.push("/admin/finance");
-    });
   }
 
   return (
@@ -154,7 +134,10 @@ export function RekeningDetailClient({ account, presets, isAdmin }: Props) {
           table's edit mode (mirrors how rules are added inline), so the
           dialog button is redundant there. Keep it for non-cash rekening
           where the inline add still requires this entry point. */}
-      {!isCash && (
+      {account.claudeOnly && (
+        <span className="text-xs text-muted-foreground">Diinput dan diubah lewat Claude Code.</span>
+      )}
+      {!isCash && !account.claudeOnly && (
         <Button
           type="button"
           variant="ghost"
@@ -214,22 +197,6 @@ export function RekeningDetailClient({ account, presets, isAdmin }: Props) {
           Assign karyawan
         </Button>
       )}
-      {/* Push delete to the far right so it's separated from the
-          primary actions — admin doesn't trip on it accidentally. */}
-      {showDeleteButton && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={handleDelete}
-          disabled={pending} loading={pending}
-          className="gap-1.5 text-destructive hover:bg-destructive/10 ml-auto"
-          size="sm"
-        >
-          <Trash2 size={14} />
-          Hapus rekening
-        </Button>
-      )}
-
       {showAssignButton && (
         <AssignUsersDialog
           bankAccountId={account.id}

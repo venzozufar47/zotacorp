@@ -178,7 +178,7 @@ export async function listBankAccounts(businessUnit?: string) {
   const supabase = await createClient();
   let query = supabase
     .from("bank_accounts")
-    .select("id, business_unit, bank, account_number, account_name, is_active, pos_enabled, default_branch, created_at")
+    .select("id, business_unit, bank, account_number, account_name, is_active, pos_enabled, default_branch, created_at, claude_only")
     // Rekening POS "wadah" (Mamaya) tidak punya saldo/buku sendiri — uangnya di rekening induk.
     .is("ledger_account_id", null)
     .order("created_at", { ascending: true });
@@ -186,52 +186,6 @@ export async function listBankAccounts(businessUnit?: string) {
   const { data, error } = await query;
   if (error) return { ok: false as const, error: error.message, data: [] };
   return { ok: true as const, data: data ?? [] };
-}
-
-export async function createBankAccount(input: {
-  businessUnit: string;
-  bank: BankCode;
-  accountName: string;
-  accountNumber?: string;
-  /** Google Sheets URL (optional — only cash/sheet-sourced rekening). */
-  sourceUrl?: string;
-  /** Sheet tab name inside the workbook (paired with sourceUrl). */
-  sourceSheet?: string;
-  /** Branch all imported rows inherit (sheet has no branch column). */
-  defaultBranch?: string;
-}): Promise<ActionResult<{ id: string }>> {
-  const gate = await requireAdmin();
-  if (!gate.ok) return { ok: false, error: gate.error };
-  if (!input.businessUnit?.trim()) return { ok: false, error: "Business unit wajib" };
-  if (!input.accountName?.trim()) return { ok: false, error: "Nama rekening wajib" };
-  if (!SUPPORTED_BANKS.includes(input.bank)) {
-    return { ok: false, error: "Bank tidak valid" };
-  }
-  if (input.sourceUrl && !input.sourceSheet) {
-    return {
-      ok: false,
-      error: "Kalau pakai source URL, nama sheet tab juga wajib",
-    };
-  }
-
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("bank_accounts")
-    .insert({
-      business_unit: input.businessUnit.trim(),
-      bank: input.bank,
-      account_name: input.accountName.trim(),
-      account_number: input.accountNumber?.trim() || null,
-      created_by: gate.userId,
-      source_url: input.sourceUrl?.trim() || null,
-      source_sheet: input.sourceSheet?.trim() || null,
-      default_branch: input.defaultBranch?.trim() || null,
-    })
-    .select("id")
-    .single();
-  if (error) return { ok: false, error: error.message };
-  revalidatePath(`/admin/finance/${input.businessUnit}`);
-  return { ok: true, data: { id: data.id } };
 }
 
 export async function updateBankAccount(
@@ -255,20 +209,6 @@ export async function updateBankAccount(
   revalidatePath("/admin/finance", "layout");
   return { ok: true };
 }
-
-export async function deleteBankAccount(id: string): Promise<ActionResult> {
-  const gate = await requireAdmin();
-  if (!gate.ok) return { ok: false, error: gate.error };
-  const supabase = await createClient();
-  const { error } = await supabase.from("bank_accounts").delete().eq("id", id);
-  if (error) return { ok: false, error: error.message };
-  revalidatePath("/admin/finance", "layout");
-  return { ok: true };
-}
-
-// ─────────────────────────────────────────────────────────────────────
-//  Statements
-// ─────────────────────────────────────────────────────────────────────
 
 export async function listStatements(bankAccountId: string) {
   // RLS (cashflow_statements_admin_or_assignee_select) scopes the rows

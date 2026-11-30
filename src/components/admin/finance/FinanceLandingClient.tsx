@@ -3,10 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Plus, Banknote, ArrowRight, TrendingUp, Smartphone, Inbox, Users } from "lucide-react";
+import { Building2, Banknote, ArrowRight, TrendingUp, Smartphone, Inbox, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { BankAccountFormDialog } from "./BankAccountFormDialog";
 import { formatIDR } from "@/lib/cashflow/format";
 import {
   getAccountSummaries,
@@ -43,7 +42,7 @@ interface Props {
   businessUnits: string[];
   activeBusinessUnit: string;
   accounts: AccountRow[];
-  /** Gates admin-only actions (BU tabs, "Tambah rekening", "Profit &
+  /** Gates admin-only actions (BU tabs, "Profit &
    *  Loss" link). Non-admin assignees only see their assigned
    *  rekening in a read-only header. */
   isAdmin: boolean;
@@ -84,7 +83,6 @@ export function FinanceLandingClient({
   isAdmin,
 }: Props) {
   const router = useRouter();
-  const [addAccountOpen, setAddAccountOpen] = useState(false);
 
   const visibleAccounts = useMemo(
     () => accounts.filter((a) => a.isActive),
@@ -172,7 +170,7 @@ export function FinanceLandingClient({
           </h2>
           <p className="text-xs text-muted-foreground">
             {isAdmin
-              ? `${visibleAccounts.length} rekening aktif. Tambah rekening, lalu upload rekening koran bulanannya.`
+              ? `${visibleAccounts.length} rekening aktif. Rekening koran diinput lewat Claude Code.`
               : `${visibleAccounts.length} rekening — hanya rekening yang di-assign ke kamu yang tampil di sini.`}
           </p>
         </div>
@@ -202,15 +200,6 @@ export function FinanceLandingClient({
             <Users size={18} aria-hidden />
             <span aria-hidden className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100">Karyawan → cabang</span>
           </Link>
-          <Button
-            type="button"
-            onClick={() => setAddAccountOpen(true)}
-            className="gap-1.5"
-            size="sm"
-          >
-            <Plus size={14} />
-            Tambah rekening
-          </Button>
         </div>
         )}
       </div>
@@ -220,7 +209,7 @@ export function FinanceLandingClient({
         <div className="rounded-3xl border-2 border-dashed border-border p-10 text-center space-y-2">
           <Banknote size={28} className="mx-auto text-muted-foreground" aria-hidden />
           <p className="text-sm text-muted-foreground">
-            Belum ada rekening untuk {activeBusinessUnit}. Klik "Tambah rekening" untuk mulai.
+            Belum ada rekening untuk {activeBusinessUnit}.
           </p>
         </div>
       ) : (
@@ -332,11 +321,6 @@ export function FinanceLandingClient({
         </div>
       )}
 
-      <BankAccountFormDialog
-        open={addAccountOpen}
-        onOpenChange={setAddAccountOpen}
-        businessUnit={activeBusinessUnit}
-      />
     </div>
   );
 }

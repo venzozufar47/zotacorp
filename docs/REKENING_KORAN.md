@@ -64,3 +64,9 @@ Kunci menahan baris buku bank. Alokasi pos Pusat di aplikasi tidak ikut terkunci
 - Transfer ke dompet petugas dan setor/tarik tunai = `Wealth Transfer`; beban ikut nota pengadaan (migrasi 348).
 - Cabang Mamaya hanya untuk yang berkata "mamaya". Gaji Mas Yuan & Mas Arifin = Semarang.
 - Revenue Mamaya di luar POS: rekening Inggrita Mandiri 1710011639500 dan Jago 501224483802.
+
+## Aplikasi hanya baca (migrasi 353)
+
+Empat rekening (`bank_accounts.claude_only`) tidak bisa diubah dari aplikasi, dan rekening tidak bisa ditambah/dihapus
+dari aplikasi — dijaga trigger database. Perubahan lewat SQL manual: `set local app.cashflow_claude = 'on';` di
+transaksi yang sama. Menambah rekening baru juga lewat jalur ini.

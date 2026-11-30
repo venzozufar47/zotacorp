@@ -31,11 +31,13 @@ export default async function StatementEditorPage({
   const supabase = await createClient();
   const { data: bankAccount } = await supabase
     .from("bank_accounts")
-    .select("id, business_unit, bank, account_name, account_number")
+    .select("id, business_unit, bank, account_name, account_number, claude_only")
     .eq("id", result.statement.bank_account_id)
     .maybeSingle();
 
   if (!bankAccount) notFound();
+  // Rekening yang diinput lewat Claude Code tidak punya editor: lihat di halaman rekening.
+  if (bankAccount.claude_only) redirect(`/admin/finance/rekening/${bankAccount.id}`);
 
   // Signed URL for the uploaded PDF so admin can double-check against
   // the original document while reviewing. 1-hour expiry; client can

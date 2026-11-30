@@ -183,7 +183,8 @@ async function cek(namaRek, files, opt) {
 
   const dasar = (t) => ({
     date: t.date, time: t.time ?? null, debit: t.debit, credit: t.credit,
-    balance: adaSaldo ? t.runningBalance ?? null : t.runningBalance ?? 0,
+    // Rekening tanpa saldo tercetak (BCA): saldo parser hanya hitungan sementara, jangan disimpan sebagai saldo bank.
+    balance: adaSaldo ? t.runningBalance ?? null : null,
     source: t.sourceDestination ?? null, details: t.transactionDetails ?? null, notes: t.notes ?? null,
     reference: t.reference ?? null, description: t.description,
   });
