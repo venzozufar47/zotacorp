@@ -16,6 +16,7 @@ import { CashflowTable } from "@/components/admin/finance/CashflowTable";
 import { RealtimeRefresher } from "@/components/shared/RealtimeRefresher";
 import { AuditLedger } from "@/components/admin/finance/AuditLedger";
 import { jakartaDateString } from "@/lib/utils/jakarta";
+import { walletName } from "@/lib/procurement/wallet-label";
 import { getCategoryPresets, POS_QRIS_CATEGORY } from "@/lib/cashflow/categories";
 import { formatIDR } from "@/lib/cashflow/format";
 import { verifyBalance } from "@/lib/cashflow/parsers/shared";
@@ -83,6 +84,20 @@ export default async function RekeningDetailPage({
     .eq("id", id)
     .maybeSingle();
   if (!account) notFound();
+  if (isAdmin && account.bank === "other" && account.default_branch) {
+    const { data: kas } = await supabase
+      .from("bank_accounts")
+      .select("id")
+      .eq("business_unit", account.business_unit)
+      .eq("bank", "cash")
+      .eq("default_branch", account.default_branch)
+      .is("ledger_account_id", null)
+      .maybeSingle();
+    if (kas)
+      redirect(
+        `/admin/finance/rekening/${kas.id}?sumber=${walletName(`Haengbocake ${account.default_branch}`)}`
+      );
+  }
 
   // Load statements + transactions in parallel. PostgREST default
   // (dan `db-max-rows`) nge-cap response ke 1000 row, jadi untuk
@@ -318,6 +333,67 @@ export default async function RekeningDetailPage({
   const longDate = (d: string) =>
     new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 
+  // Kas cabang Haengbocake: belanja dompet petugas (Shopee/Seabank) ikut tampil di daftar yang sama. Baris itu tidak
+  // menyentuh saldo kas; saldo dan verifikasi di atas tetap dari buku kas saja.
+  let auditRows: (typeof txList[number] & { source?: string | null })[] = txList;
+  const branch = account.default_branch;
+  if (isAdmin && !manage && account.bank === "cash" && account.business_unit === "Haengbocake" && (branch === "Pare" || branch === "Semarang")) {
+    const brand = `Haengbocake ${branch}`;
+    const [{ data: lines }, { data: dompet }] = await Promise.all([
+      supabase
+        .from("procurement_purchase_lines" as never)
+        .select("cashflow_transaction_id, procurement_purchases!inner(business_unit, money_source)")
+        .eq("procurement_purchases.business_unit", brand)
+        .not("cashflow_transaction_id", "is", null)
+        .order("id"),
+      supabase.from("bank_accounts").select("id").eq("bank", "other").eq("business_unit", "Haengbocake").eq("default_branch", branch).maybeSingle(),
+    ]);
+    const sourceByTx = new Map(
+      ((lines ?? []) as unknown as { cashflow_transaction_id: string; procurement_purchases: { money_source: string } }[]).map(
+        (l) => [l.cashflow_transaction_id, l.procurement_purchases.money_source === "laci" ? "Laci" : "Pengadaan"]
+      )
+    );
+    let walletRows: TxRow[] = [];
+    if (dompet) {
+      const { data } = await supabase
+        .from("cashflow_transactions")
+        .select(
+          "id, transaction_date, transaction_time, source_destination, transaction_details, description, debit, credit, running_balance, category, branch, notes, sort_order, effective_period_year, effective_period_month, attachment_path, assigned_to_user_id, bank_line_id, cashflow_statements!inner(bank_account_id)"
+        )
+        .eq("cashflow_statements.bank_account_id", dompet.id)
+        // Hanya belanjanya; pasangan "Dana dompet untuk…" cuma penyeimbang pembukuan.
+        .gt("debit", 0)
+        .order("id");
+      walletRows = (data ?? []) as unknown as TxRow[];
+    }
+    const wallet = walletName(brand);
+    auditRows = [
+      ...txList.map((t) => ({ ...t, source: sourceByTx.get(t.id) ?? "Kas" })),
+      ...walletRows.map((t) => ({
+        id: t.id,
+        date: t.transaction_date,
+        time: t.transaction_time,
+        sourceDestination: null,
+        transactionDetails: `Nota ${wallet}`,
+        description: t.description,
+        debit: Number(t.debit),
+        credit: 0,
+        runningBalance: null,
+        sortOrder: t.sort_order,
+        category: t.category,
+        branch: t.branch,
+        notes: null,
+        effectivePeriodYear: t.effective_period_year,
+        effectivePeriodMonth: t.effective_period_month,
+        attachmentPath: null,
+        assignedToUserId: null,
+        assigneeName: null,
+        bankLineId: null,
+        source: wallet,
+      })),
+    ].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? ""));
+  }
+
   return (
     <div className="space-y-4 animate-fade-up">
       {/* Live update saat ada tx baru di rekening ini */}
@@ -460,7 +536,7 @@ export default async function RekeningDetailPage({
         </>
       ) : (
         <AuditLedger
-          rows={txList}
+          rows={auditRows}
           accountName={account.account_name}
           today={jakartaDateString(new Date())}
           lockedMonths={lockedMonths}

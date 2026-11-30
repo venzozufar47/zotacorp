@@ -61,6 +61,12 @@ test("pindah dana disembunyikan kecuali diminta atau dipilih kategorinya", () =>
   assert.deepEqual(ids({ categories: ["Wealth Transfer"] }), ["w"]);
 });
 
+test("filter sumber uang memisahkan laci dari dompet", () => {
+  const rows = [row({ id: "l", debit: 1, source: "Laci" }), row({ id: "s", debit: 2, source: "Seabank" })];
+  assert.deepEqual(applyFilter(rows, { ...EMPTY_FILTER, sources: ["Seabank"] }).map((r) => r.id), ["s"]);
+  assert.equal(filterFromParams(filterToParams({ ...EMPTY_FILTER, sources: ["Laci"] })).sources[0], "Laci");
+});
+
 test("orang yang sama lewat dua bank terkumpul jadi satu penerima", () => {
   const a = row({ sourceDestination: "NISA ALYA ALMAIDAH BRI 017201100215508", debit: 10 });
   const b = row({ sourceDestination: "NISA ALYA ALMAIDAH ShopeePay 085856115482", debit: 5 });

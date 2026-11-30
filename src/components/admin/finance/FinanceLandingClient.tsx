@@ -129,8 +129,6 @@ export function FinanceLandingClient({
   branchCash.sort((a, b) => (b.defaultBranch ?? "").localeCompare(a.defaultBranch ?? ""));
   const urutan = (bank: string) => (bank === "jago" ? 0 : bank === "mandiri" ? 1 : bank === "cash" ? 3 : 2);
   const branchIds = new Set(branchCash.map((a) => a.id));
-  const notaAccount = (branch: string) =>
-    visibleAccounts.find((a) => a.bank === "other" && a.defaultBranch === branch) ?? null;
   const cards = visibleAccounts
     .filter((a) => !branchIds.has(a.id) && !(isAdmin && a.bank === "other"))
     .sort((a, b) => urutan(a.bank) - urutan(b.bank));
@@ -243,13 +241,12 @@ export function FinanceLandingClient({
             })}
             {branchCash.map((acc) => {
               const branch = acc.defaultBranch as string;
-              const nota = notaAccount(branch);
               return (
                 <BranchCashCard
                   key={acc.id}
                   branch={branch}
                   href={`/admin/finance/rekening/${acc.id}`}
-                  notaHref={nota ? `/admin/finance/rekening/${nota.id}` : null}
+                  notaHref={`/admin/finance/rekening/${acc.id}?sumber=${walletName(`Haengbocake ${branch}`)}`}
                   posHref={branch === "Semarang" ? "/possemarang" : "/pospare"}
                   walletName={walletName(`Haengbocake ${branch}`)}
                   loading={pockets === null}

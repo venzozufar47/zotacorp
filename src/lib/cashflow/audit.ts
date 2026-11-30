@@ -18,6 +18,8 @@ export interface AuditRow {
   branch: string | null;
   effectivePeriodYear: number | null;
   effectivePeriodMonth: number | null;
+  /** Sumber uang di kas cabang: "Laci", "Pengadaan", "Shopee"/"Seabank", atau "Kas". Kosong di rekening bank. */
+  source?: string | null;
 }
 
 export type Direction = "semua" | "masuk" | "keluar";
@@ -38,6 +40,7 @@ export interface AuditFilter {
   incomplete: boolean;
   /** Ikutkan pindah dana (Wealth Transfer). Bawaan tidak: bukan pemasukan atau belanja, hanya mengaburkan audit. */
   transfers: boolean;
+  sources: string[];
 }
 
 export const TRANSFER_CATEGORY = "Wealth Transfer";
@@ -54,6 +57,7 @@ export const EMPTY_FILTER: AuditFilter = {
   query: "",
   incomplete: false,
   transfers: false,
+  sources: [],
 };
 
 export const NO_VALUE = "(kosong)";
@@ -91,6 +95,7 @@ export function applyFilter<T extends AuditRow>(rows: T[], f: AuditFilter): T[] 
     if (f.categories.length && !f.categories.includes(r.category ?? NO_VALUE)) return false;
     if (f.branches.length && !f.branches.includes(r.branch ?? NO_VALUE)) return false;
     if (f.incomplete && r.category && r.branch) return false;
+    if (f.sources.length && !f.sources.includes(r.source ?? NO_VALUE)) return false;
     const amount = r.debit || r.credit;
     if (f.min !== null && amount < f.min) return false;
     if (f.max !== null && amount > f.max) return false;
@@ -208,6 +213,7 @@ export function filterToParams(f: AuditFilter): URLSearchParams {
   if (f.query) p.set("cari", f.query);
   if (f.incomplete) p.set("kosong", "1");
   if (f.transfers) p.set("pindah", "1");
+  for (const s of f.sources) p.append("sumber", s);
   return p;
 }
 
@@ -230,6 +236,7 @@ export function filterFromParams(p: URLSearchParams): AuditFilter {
     query: p.get("cari") ?? "",
     incomplete: p.get("kosong") === "1",
     transfers: p.get("pindah") === "1",
+    sources: p.getAll("sumber"),
   };
 }
 
@@ -241,7 +248,7 @@ function csvCell(v: string | number | null): string {
 }
 
 export function toCsv(rows: AuditRow[]): string {
-  const head = ["Tanggal", "Jam", "Pihak", "Jenis", "Catatan", "Keluar", "Masuk", "Saldo", "Kategori", "Cabang", "Periode"];
+  const head = ["Tanggal", "Jam", "Pihak", "Jenis", "Catatan", "Keluar", "Masuk", "Saldo", "Kategori", "Cabang", "Periode", "Sumber"];
   const body = rows.map((r) =>
     [
       r.date,
@@ -255,6 +262,7 @@ export function toCsv(rows: AuditRow[]): string {
       r.category,
       r.branch,
       effectiveMonth(r),
+      r.source ?? null,
     ]
       .map(csvCell)
       .join(",")

@@ -138,6 +138,11 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
     [rows, filter, filtered]
   );
 
+  const sourceOptions = useMemo(
+    () => [...new Set(rows.map((r) => r.source).filter((v): v is string => !!v))].sort(),
+    [rows]
+  );
+
   const activePeriod = PERIODS.find((p) => {
     const r = periodRange(p.id, today);
     return r.from === filter.from && r.to === filter.to;
@@ -161,6 +166,7 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
     ...(filter.query ? [{ label: `“${filter.query}”`, clear: { query: "" } }] : []),
     ...(filter.incomplete ? [{ label: "Belum lengkap", clear: { incomplete: false } }] : []),
     ...(filter.transfers ? [{ label: "Termasuk pindah dana", clear: { transfers: false } }] : []),
+    ...filter.sources.map((s) => ({ label: `Sumber: ${s}`, clear: { sources: filter.sources.filter((x) => x !== s) } })),
   ];
 
   function exportCsv() {
@@ -230,6 +236,17 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
             </Button>
           </div>
         </div>
+
+        {sourceOptions.length > 1 && (
+          <div role="group" aria-label="Sumber uang" className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Sumber uang</span>
+            {sourceOptions.map((s) => (
+              <Chip key={s} active={filter.sources.includes(s)} onClick={() => setFilter({ sources: toggle(filter.sources, s) })}>
+                {s}
+              </Chip>
+            ))}
+          </div>
+        )}
 
         {panel && (
           <div className="grid gap-4 border-t border-border pt-3 md:grid-cols-2">
@@ -429,6 +446,7 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
                           <p className="truncate font-medium text-foreground">{counterparty(r)}</p>
                           <p className="truncate text-xs text-muted-foreground">
                             {split && <span className="mr-1.5 font-semibold text-primary">Pecahan</span>}
+                            {r.source && r.source !== "Kas" && <span className="mr-1.5 font-semibold text-foreground">{r.source}</span>}
                             {r.notes || r.transactionDetails || "Tanpa catatan"}
                           </p>
                           <p className="truncate text-xs text-muted-foreground md:hidden">
@@ -458,6 +476,7 @@ export function AuditLedger({ rows, accountName, today, lockedMonths, decisions,
                               <Detail label="Waktu" value={`${shortDate(r.date)}${r.time ? `, ${r.time.slice(0, 5)}` : ""}`} />
                               <Detail label="Kategori dan cabang" value={`${r.category ?? NO_VALUE} · ${r.branch ?? NO_VALUE}`} />
                               <Detail label="Periode beban" value={monthLabel(effectiveMonth(r))} />
+                              <Detail label="Sumber uang" value={r.source ?? null} />
                               {history.map((d) => (
                                 <Detail key={d.createdAt + d.reason} label={`Alasan, ${shortDate(d.createdAt.slice(0, 10))}`} value={d.reason} />
                               ))}
