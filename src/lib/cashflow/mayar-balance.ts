@@ -9,7 +9,7 @@ import type { Database } from "@/lib/supabase/types";
  * dan tidak pernah berkurang saat dana dicairkan ke rekening bank — jadi
  * jumlah barisnya = total pendapatan sejak awal, bukan saldo. Dana yang
  * sudah dicairkan terlihat di rekening bank tujuan sebagai baris masuk dari
- * "SINAR DIGITAL TERDEP". Helper ini menghitung berapa yang sudah keluar
+ * entitas pencairan Mayar (lihat MAYAR_WITHDRAWAL_FILTER). Helper ini menghitung berapa yang sudah keluar
  * itu supaya "Saldo terakhir" = pendapatan − pencairan − biaya pencairan.
  */
 
@@ -17,10 +17,12 @@ import type { Database } from "@/lib/supabase/types";
 export const MAYAR_WITHDRAWAL_FEE = 2775;
 
 /**
- * Penanda counterparty penarikan di rekening koran bank tujuan. Mayar
- * mencairkan lewat entitas ini — kata "Mayar" tidak muncul sama sekali.
+ * Penanda counterparty penarikan di rekening koran bank tujuan, sebagai filter
+ * `.or()`. Mayar mencairkan lewat "SINAR DIGITAL TERDEP", dan sejak November 2026
+ * juga tercetak sebagai "MAYAR KERNEL SUPERNOVA".
  */
-export const MAYAR_WITHDRAWAL_MARKER = "SINAR DIGITAL TERDEP";
+export const MAYAR_WITHDRAWAL_FILTER =
+  "description.ilike.%SINAR DIGITAL TERDEP%,description.ilike.%MAYAR KERNEL SUPERNOVA%";
 
 /** Prefix penanda di notes baris biaya: `ref:<id baris penarikan>`. */
 export const MAYAR_FEE_REF = "ref:";
@@ -78,7 +80,7 @@ export async function getMayarWithdrawalAdjustment(
       .eq("cashflow_statements.bank_accounts.business_unit", account.business_unit)
       .neq("cashflow_statements.bank_accounts.bank", "mayar")
       .gt("credit", 0)
-      .ilike("description", `%${MAYAR_WITHDRAWAL_MARKER}%`)
+      .or(MAYAR_WITHDRAWAL_FILTER)
       .order("id", { ascending: true })
       .range(from, to) as unknown as PromiseLike<{ data: W[] | null; error: unknown }>
   );

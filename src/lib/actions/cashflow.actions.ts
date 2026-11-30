@@ -1370,7 +1370,7 @@ import { makeOccurrenceKeys } from "@/lib/cashflow/dedupe";
 import {
   MAYAR_FEE_REF,
   MAYAR_WITHDRAWAL_FEE,
-  MAYAR_WITHDRAWAL_MARKER,
+  MAYAR_WITHDRAWAL_FILTER,
   getMayarWithdrawalAdjustment,
 } from "@/lib/cashflow/mayar-balance";
 import { createAdminClient } from "@/lib/actions/_supabase-admin";
@@ -1718,7 +1718,7 @@ async function syncMayarWithdrawalFees(
         .eq("cashflow_statements.bank_accounts.business_unit", businessUnit)
         .neq("cashflow_statements.bank_accounts.bank", "mayar")
         .gt("credit", 0)
-        .ilike("description", `%${MAYAR_WITHDRAWAL_MARKER}%`)
+        .or(MAYAR_WITHDRAWAL_FILTER)
         // ORDER BY wajib sebelum .range(): tanpa kunci unik, Postgres tidak
         // menjamin urutan, sehingga paginasi bisa melewatkan sebagian baris
         // DAN menggandakan sebagian lain — hasilnya beda tiap pemanggilan.

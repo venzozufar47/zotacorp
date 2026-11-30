@@ -70,3 +70,16 @@ Kunci menahan baris buku bank. Alokasi pos Pusat di aplikasi tidak ikut terkunci
 Empat rekening (`bank_accounts.claude_only`) tidak bisa diubah dari aplikasi, dan rekening tidak bisa ditambah/dihapus
 dari aplikasi — dijaga trigger database. Perubahan lewat SQL manual: `set local app.cashflow_claude = 'on';` di
 transaksi yang sama. Menambah rekening baru juga lewat jalur ini.
+
+## Needs Assignment (migrasi 354)
+
+Aturan lama tidak berubah: petugas default unit bisnis (Yeobo: Ika) mengisi kategori/cabang baris "Needs Assignment"
+dari aplikasi, juga di rekening `claude_only`. Baris NA dari impor otomatis ditugaskan ke petugas itu. Hanya baris yang
+masih NA yang bisa diisi dari aplikasi. Transaksi marketplace (Shopee/Tokopedia) Yeobo dibiarkan NA; jangan ditebak.
+Bulan yang masih punya baris NA belum dikunci.
+
+## Pencairan Mayar (Yeobo)
+
+Uang masuk dari "SINAR DIGITAL TERDEP" atau "MAYAR KERNEL SUPERNOVA" = `Wealth Transfer` (pendapatannya sudah tercatat
+di rekening Mayar). Bila muncul nama pengirim lain, tambahkan di aturan rekening dan di `MAYAR_WITHDRAWAL_FILTER`
+(`src/lib/cashflow/mayar-balance.ts`), kalau tidak pendapatan terhitung dua kali dan saldo Mayar kelebihan.
