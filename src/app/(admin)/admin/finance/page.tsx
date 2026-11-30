@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import {
   listBankAccounts,
@@ -84,6 +85,19 @@ export default async function AdminFinancePage({
     })
   );
 
+  // Bulan terkunci per rekening (hanya terbaca admin lewat RLS).
+  const { data: locks } = await (await createClient())
+    .from("cashflow_period_locks" as never)
+    .select("bank_account_id, year, month")
+    .order("year", { ascending: true })
+    .order("month", { ascending: true });
+  const lockedThrough: Record<string, string> = {};
+  for (const k of (locks ?? []) as unknown as { bank_account_id: string; year: number; month: number }[])
+    lockedThrough[k.bank_account_id] = new Date(k.year, k.month - 1, 1).toLocaleDateString("id-ID", {
+      month: "short",
+      year: "numeric",
+    });
+
   return (
     <div className="space-y-4 animate-fade-up">
       {/* Live update saat ada tx baru / statement baru di-upload */}
@@ -103,6 +117,7 @@ export default async function AdminFinancePage({
         activeBusinessUnit={businessUnit}
         accounts={accountsWithStatements}
         isAdmin={isAdmin}
+        lockedThrough={lockedThrough}
       />
     </div>
   );

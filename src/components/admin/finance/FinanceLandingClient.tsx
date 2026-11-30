@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Banknote, ArrowRight, TrendingUp, Smartphone, Inbox, Users } from "lucide-react";
+import { Banknote, TrendingUp, Inbox, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatIDR } from "@/lib/cashflow/format";
+import { AccountCard } from "./AccountCard";
 import {
   getAccountSummaries,
   type AccountSummary,
@@ -45,6 +45,8 @@ interface Props {
    *  Loss" link). Non-admin assignees only see their assigned
    *  rekening in a read-only header. */
   isAdmin: boolean;
+  /** Bulan terakhir yang dikunci per rekening, mis. "Sep 2026". */
+  lockedThrough: Record<string, string>;
 }
 
 const BU_AVAILABILITY: Record<string, boolean> = {
@@ -54,14 +56,8 @@ const BU_AVAILABILITY: Record<string, boolean> = {
   Gritamora: false,
 };
 
-function formatDateRange(from: string, to: string): string {
-  const fmt = (s: string) =>
-    new Date(s + "T00:00:00").toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  return from === to ? fmt(from) : `${fmt(from)} — ${fmt(to)}`;
+function formatDate(s: string): string {
+  return new Date(s + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
 const BANK_LABELS: Record<BankCode, string> = {
@@ -80,6 +76,7 @@ export function FinanceLandingClient({
   activeBusinessUnit,
   accounts,
   isAdmin,
+  lockedThrough,
 }: Props) {
   const router = useRouter();
 
@@ -174,111 +171,29 @@ export function FinanceLandingClient({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {visibleAccounts.map((acc) => (
-            <Link
-              key={acc.id}
-              href={`/admin/finance/rekening/${acc.id}`}
-              className="group block rounded-3xl border border-border bg-card p-5 space-y-4 hover:border-primary/50 hover:shadow-[0_4px_20px_-8px_rgba(0,90,101,0.25)] transition"
-            >
-              <div className="min-w-0">
-                <p className="font-display text-base font-semibold text-foreground truncate">
-                  {acc.accountName}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5 font-mono">
-                  {BANK_LABELS[acc.bank]}
-                  {acc.accountNumber ? ` • ${acc.accountNumber}` : ""}
-                </p>
-              </div>
-
-              {/* Summary block — no nested link, the outer card is the
-                  navigation target. Actions (upload / manual / delete)
-                  all live inside the detail page, not here. */}
-              <div className="rounded-2xl border border-border/70 bg-background/50 p-3">
-                {(() => {
-                  const sum = summaries[acc.id];
-                  const pending = !sum && summariesLoading;
-                  return (
-                    <>
-                      <div className="space-y-0.5">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Saldo terakhir
-                        </p>
-                        {sum ? (
-                          <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
-                            Rp {formatIDR(sum.latestBalance)}
-                          </p>
-                        ) : pending ? (
-                          <span
-                            className="mt-1 block h-6 w-32 animate-pulse rounded-md bg-muted"
-                            aria-label="Menghitung saldo…"
-                          />
-                        ) : (
-                          <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
-                            Rp {formatIDR(0)}
-                          </p>
-                        )}
-                      </div>
-                      {sum?.withdrawn && sum.withdrawn.count > 0 && (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          Sudah dikurangi {sum.withdrawn.count} pencairan (Rp{" "}
-                          {formatIDR(sum.withdrawn.amount)}) + biaya pencairan
-                        </p>
-                      )}
-                      {sum ? (
-                        sum.minDate &&
-                        sum.maxDate && (
-                          <p className="mt-2 text-[11px] text-muted-foreground">
-                            Periode:{" "}
-                            <span className="text-foreground">
-                              {formatDateRange(sum.minDate, sum.maxDate)}
-                            </span>
-                          </p>
-                        )
-                      ) : pending ? (
-                        <span className="mt-2 block h-3 w-40 animate-pulse rounded bg-muted/70" />
-                      ) : null}
-                    </>
-                  );
-                })()}
-                <p className="mt-3 text-xs font-semibold text-primary inline-flex items-center gap-1 group-hover:gap-2 transition-all">
-                  Lihat cashflow
-                  <ArrowRight size={12} />
-                </p>
-              </div>
-
-              {/* POS shortcut — muncul hanya untuk rekening pos_enabled.
-                  Pakai <span role="button"> bukan <Link> untuk menghindari
-                  nested-anchor HTML yang invalid (card parent sudah Link). */}
-              {acc.posEnabled && (() => {
-                // Pare kanonik di /pospare; Semarang di /possemarang.
-                const posHref =
-                  acc.defaultBranch === "Semarang" ? "/possemarang" : "/pospare";
-                return (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    router.push(posHref);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      router.push(posHref);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 transition cursor-pointer"
-                >
-                  <Smartphone size={12} />
-                  Buka POS
-                </span>
-                );
-              })()}
-            </Link>
-          ))}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {visibleAccounts.map((acc) => {
+              const sum = summaries[acc.id];
+              return (
+                <AccountCard
+                  key={acc.id}
+                  href={`/admin/finance/rekening/${acc.id}`}
+                  name={acc.accountName}
+                  bankLabel={BANK_LABELS[acc.bank]}
+                  kind={acc.bank === "cash" ? "kas" : acc.bank === "other" ? "dompet" : "bank"}
+                  accountNumber={acc.accountNumber}
+                  balance={sum ? sum.latestBalance : summariesLoading ? null : 0}
+                  lastDate={sum?.maxDate ? formatDate(sum.maxDate) : null}
+                  lockedThrough={lockedThrough[acc.id] ?? null}
+                  note={
+                    sum?.withdrawn && sum.withdrawn.count > 0
+                      ? `Sudah dikurangi ${sum.withdrawn.count} pencairan`
+                      : null
+                  }
+                  posHref={acc.posEnabled ? (acc.defaultBranch === "Semarang" ? "/possemarang" : "/pospare") : null}
+                />
+              );
+            })}
           </div>
           <p className="text-xs text-muted-foreground">Rekening koran diinput lewat Claude Code.</p>
         </>
