@@ -250,8 +250,14 @@ async function terapkan(file) {
     if (masalah) throw new Error(masalah);
   }
 
-  const hasil = ok(await sb.rpc("cashflow_import_lines", { p_account: r.account_id, p_source_file: r.sumber, p_lines: lines }));
-  console.log(`Tersimpan: ${hasil.baru} baru, ${hasil.ditautkan} ditautkan.`);
+  // Dipotong per 250 mutasi supaya tidak kena batas waktu API; tiap potongan atomik dan "cek" ulang aman.
+  let baru = 0, ditautkan = 0;
+  for (let i = 0; i < lines.length; i += 250) {
+    const hasil = ok(await sb.rpc("cashflow_import_lines", { p_account: r.account_id, p_source_file: r.sumber, p_lines: lines.slice(i, i + 250) }));
+    baru += hasil.baru;
+    ditautkan += hasil.ditautkan;
+  }
+  console.log(`Tersimpan: ${baru} baru, ${ditautkan} ditautkan.`);
 }
 
 const [cmd, ...args] = process.argv.slice(2);
