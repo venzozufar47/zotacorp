@@ -7,14 +7,22 @@ import {
   getCurrentRole,
   getCachedAttendanceSettings,
 } from "@/lib/supabase/cached";
-import {
-  getMyAttendanceLogs,
-} from "@/lib/actions/attendance.actions";
-import { AttendanceHistoryTable } from "@/components/attendance/AttendanceHistoryTable";
+import { AttendanceHistory } from "@/components/attendance/AttendanceHistory";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { getDictionary } from "@/lib/i18n/server";
+import { jakartaDateString } from "@/lib/utils/jakarta";
 
-export default async function AttendancePage() {
+/** "YYYY-MM" digeser `delta` bulan. */
+function shiftPeriod(period: string, delta: number): string {
+  const [y, m] = period.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+
+export default async function AttendancePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ p?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
@@ -22,15 +30,35 @@ export default async function AttendancePage() {
   if (role === "admin") redirect("/admin/attendance");
 
   const supabase = await createClient();
-  /**
-   * Batch ALL queries this page needs — logs + settings + profile +
-   * overtime requests — into a single Promise.all. The overtime query
-   * is scoped by `user_id` rather than an explicit `log_id in (…)` list
-   * so it can run in parallel with the logs fetch. We then join them
-   * in-memory below.
-   */
-  const [logs, settings, profileRes, overtimeRes, dict] = await Promise.all([
-    getMyAttendanceLogs(30),
+  const today = jakartaDateString(new Date());
+  const current = today.slice(0, 7);
+
+  // Absen pertama dan terakhir menentukan rentang bulan yang bisa dibuka.
+  const edge = (ascending: boolean) =>
+    supabase
+      .from("attendance_logs")
+      .select("date")
+      .eq("user_id", user.id)
+      .order("date", { ascending })
+      .limit(1)
+      .maybeSingle();
+  const [{ p }, first, last] = await Promise.all([searchParams, edge(true), edge(false)]);
+
+  const oldest = first.data?.date.slice(0, 7) ?? current;
+  // Tanpa pilihan: bulan absen terakhir, supaya halaman tidak kosong di awal bulan.
+  const period =
+    p && /^\d{4}-(0[1-9]|1[0-2])$/.test(p) ? p : (last.data?.date.slice(0, 7) ?? current);
+
+  const from = `${period}-01`;
+  const before = `${shiftPeriod(period, 1)}-01`;
+  const [logsRes, settings, profileRes, overtimeRes, extraRes, dict] = await Promise.all([
+    supabase
+      .from("attendance_logs")
+      .select("*")
+      .eq("user_id", user.id)
+      .gte("date", from)
+      .lt("date", before)
+      .order("date", { ascending: false }),
     getCachedAttendanceSettings(),
     supabase
       .from("profiles")
@@ -39,55 +67,46 @@ export default async function AttendancePage() {
       .single(),
     supabase
       .from("overtime_requests")
-      .select("attendance_log_id, reason, admin_note")
-      .eq("user_id", user.id),
-    getDictionary(),
-  ]);
-  const profile = profileRes.data;
-  const { t } = dict;
-
-  const overtimeMap: Record<string, { admin_note: string | null; reason: string }> = {};
-  for (const ot of overtimeRes.data ?? []) {
-    overtimeMap[ot.attendance_log_id] = {
-      admin_note: ot.admin_note,
-      reason: ot.reason,
-    };
-  }
-
-  // Pull all extra-work entries for this user across the displayed log
-  // dates so we can render them inside the Notes cell. Grouped by date.
-  const extraWorkByDate: Record<string, { kind: string }[]> = {};
-  if (logs.length > 0) {
-    const dates = Array.from(new Set(logs.map((l) => l.date)));
-    const { data: extra } = await supabase
+      .select("attendance_log_id, admin_note")
+      .eq("user_id", user.id)
+      .gte("date", from)
+      .lt("date", before),
+    supabase
       .from("extra_work_logs")
       .select("date, kind")
       .eq("user_id", user.id)
-      .in("date", dates);
-    for (const e of extra ?? []) {
-      (extraWorkByDate[e.date] ??= []).push({ kind: e.kind });
-    }
-  }
+      .gte("date", from)
+      .lt("date", before),
+    getDictionary(),
+  ]);
+  const { t } = dict;
 
-  // Attach overtime + extra-work data to logs
-  const logsWithOt = logs.map((log) => ({
+  const otNotes = new Map(
+    (overtimeRes.data ?? []).map((o) => [o.attendance_log_id, o.admin_note])
+  );
+  const extraByDate: Record<string, { kind: string }[]> = {};
+  for (const e of extraRes.data ?? []) (extraByDate[e.date] ??= []).push({ kind: e.kind });
+
+  const logs = (logsRes.data ?? []).map((log) => ({
     ...log,
-    overtime_admin_note: overtimeMap[log.id]?.admin_note ?? null,
-    extra_work: extraWorkByDate[log.date] ?? [],
+    overtime_admin_note: otNotes.get(log.id) ?? null,
+    extra_work: extraByDate[log.date] ?? [],
   }));
 
   return (
-    <div className="space-y-5 animate-fade-up overflow-x-hidden">
-      <PageHeader
-        title={t.attendancePage.title}
-        subtitle={t.attendancePage.subtitle}
-      />
+    <div className="mx-auto max-w-2xl space-y-3 animate-fade-up">
+      <PageHeader title={t.attendancePage.title} subtitle={t.attendancePage.subtitle} />
 
-      <AttendanceHistoryTable
-        logs={logsWithOt}
+      <AttendanceHistory
+        key={period}
+        logs={logs}
+        period={period}
+        prevPeriod={period > oldest ? shiftPeriod(period, -1) : null}
+        nextPeriod={period < current ? shiftPeriod(period, 1) : null}
+        today={today}
         timezone={settings?.timezone}
-        workEndTime={profile?.work_end_time}
-        isFlexibleSchedule={profile?.is_flexible_schedule}
+        workEndTime={profileRes.data?.work_end_time}
+        isFlexibleSchedule={profileRes.data?.is_flexible_schedule}
       />
     </div>
   );

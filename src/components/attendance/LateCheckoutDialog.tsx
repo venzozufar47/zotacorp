@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { lateCheckout } from "@/lib/actions/attendance.actions";
 import { formatLocalDate, formatTime } from "@/lib/utils/date";
+import { useTranslation } from "@/lib/i18n/LanguageProvider";
 
 interface LateCheckoutDialogProps {
   attendanceLogId: string;
@@ -40,6 +41,8 @@ export function LateCheckoutDialog({
   triggerLabel = "Missing — Add checkout",
 }: LateCheckoutDialogProps) {
   const router = useRouter();
+  const { lang } = useTranslation();
+  const say = (id: string, en: string) => (lang === "en" ? en : id);
   const [open, setOpen] = useState(false);
   const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
@@ -75,18 +78,18 @@ export function LateCheckoutDialog({
 
   function handleSubmit() {
     if (!time) {
-      toast.error("Please enter a checkout time");
+      toast.error(say("Isi jam pulang dulu", "Please enter a checkout time"));
       return;
     }
     // Jam checkout sebelum/sama dengan check-in TIDAK lagi diblokir di
     // sini — kalau lebih awal, server menafsirkannya sebagai hari
     // berikutnya (shift lewat tengah malam) dan memvalidasi durasi.
     if (!reason.trim()) {
-      toast.error("Please provide a reason for the missed checkout");
+      toast.error(say("Tulis alasan lupa check-out", "Please provide a reason for the missed checkout"));
       return;
     }
     if (eligibleForOvertime && isOvertime && !overtimeReason.trim()) {
-      toast.error("Please provide an overtime reason");
+      toast.error(say("Tulis alasan lembur", "Please provide an overtime reason"));
       return;
     }
 
@@ -106,8 +109,8 @@ export function LateCheckoutDialog({
 
       toast.success(
         eligibleForOvertime && isOvertime
-          ? "Checkout recorded — overtime pending admin review"
-          : "Checkout time recorded"
+          ? say("Jam pulang tersimpan, lembur menunggu admin", "Checkout recorded, overtime pending admin review")
+          : say("Jam pulang tersimpan", "Checkout time recorded")
       );
       setOpen(false);
       setTime("");
@@ -129,15 +132,15 @@ export function LateCheckoutDialog({
       <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Late Checkout</DialogTitle>
+          <DialogTitle>{say("Isi jam pulang", "Late checkout")}</DialogTitle>
           <DialogDescription>
-            Add checkout time for {formatLocalDate(date)} (checked in at {checkinTime})
+            {formatLocalDate(date)}, {say("masuk", "checked in")} {checkinTime}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-2">
           <div className="space-y-1">
-            <Label className="text-xs">Checkout Time *</Label>
+            <Label className="text-xs">{say("Jam pulang *", "Checkout time *")}</Label>
             <Input
               type="time"
               value={time}
@@ -151,11 +154,11 @@ export function LateCheckoutDialog({
             )}
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Reason for missed checkout *</Label>
+            <Label className="text-xs">{say("Kenapa lupa check-out? *", "Reason for missed checkout *")}</Label>
             <Textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Why did you forget to check out?"
+              placeholder={say("Contoh: HP mati", "Why did you forget to check out?")}
               rows={3}
               required
             />
@@ -171,14 +174,14 @@ export function LateCheckoutDialog({
                   className="w-5 h-5 rounded border-2 border-foreground accent-primary"
                 />
                 <span className="font-display text-sm font-bold uppercase tracking-wide">
-                  Count as overtime (past {workEndTime?.slice(0, 5)})
+                  {say("Hitung lembur setelah", "Count as overtime past")} {workEndTime?.slice(0, 5)}
                 </span>
               </label>
               {isOvertime && (
                 <Textarea
                   value={overtimeReason}
                   onChange={(e) => setOvertimeReason(e.target.value)}
-                  placeholder="What did you work on after hours?"
+                  placeholder={say("Apa yang dikerjakan?", "What did you work on after hours?")}
                   rows={2}
                 />
               )}
@@ -188,13 +191,13 @@ export function LateCheckoutDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {say("Batal", "Cancel")}
           </Button>
           <Button
             onClick={handleSubmit}
             disabled={isPending || !time || !reason.trim()}
           >
-            {isPending ? "Saving…" : "Submit"}
+            {isPending ? say("Menyimpan…", "Saving…") : say("Kirim", "Submit")}
           </Button>
         </DialogFooter>
       </DialogContent>
