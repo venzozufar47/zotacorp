@@ -125,6 +125,7 @@ function payslipActions(db: FakeDb, actor: string, pushes: string[]) {
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
     "@/lib/cake-bonus": { getCakeBonusDetailByPosition: async () => ({}) },
     "@/lib/cake-bonus/positions": { isCakeBonusPosition: () => false },
+    "@/lib/payslip/position-bonus": { positionBonusFor: () => undefined },
     "@/lib/whatsapp/templates": { renderWaTemplate: async () => "" },
     "@/lib/cashflow/format": { formatRp: String },
   });

@@ -24,6 +24,7 @@ import { attendanceAffectsPay, shortDayLabel } from "@/lib/payslip/attendance-ga
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { getCakeBonusDetailByPosition } from "@/lib/cake-bonus";
 import { isCakeBonusPosition } from "@/lib/cake-bonus/positions";
+import { positionBonusFor } from "@/lib/payslip/position-bonus";
 import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
 import { renderWaTemplate } from "@/lib/whatsapp/templates";
 import { formatRp } from "@/lib/cashflow/format";
@@ -813,6 +814,8 @@ type CalcInputs = {
   /** Human-readable note describing how `cakeBonus` was derived (diameter
    *  buckets / omset×8% / rekening koran). Stored in `cake_bonus_note`. */
   cakeBonusNote?: string;
+  /** Bonus tetap posisi (lib/payslip/position-bonus), bila ada. */
+  positionBonus?: { amount: number; note: string };
 };
 
 type CalcOutput = {
@@ -880,6 +883,8 @@ function computeInputsSignature(inputs: CalcInputs): string {
       bw: inputs.profile.break_windows ?? null,
     },
     cb: inputs.cakeBonus ?? 0,
+    // Hanya ditulis bila ada, supaya signature karyawan lain tidak berubah.
+    ...(inputs.positionBonus ? { pb: inputs.positionBonus.amount } : {}),
     al: inputs.attendanceLogs
       .map((l) => [
         l.id,
@@ -1066,6 +1071,12 @@ function computePayslipFromInputs(inputs: CalcInputs): CalcOutput {
         other_penalty: 0,
         other_penalty_note: null,
       };
+
+  // Bonus tetap posisi mengisi bonus bulanan yang masih kosong.
+  if (inputs.positionBonus && manualEntries.monthly_bonus === 0) {
+    manualEntries.monthly_bonus = inputs.positionBonus.amount;
+    manualEntries.monthly_bonus_note = inputs.positionBonus.note;
+  }
 
   // Auto cake bonus — recomputed from source every run (NOT read from
   // the existing payslip), so it stays in sync with cake_orders/cashflow.
@@ -1483,6 +1494,7 @@ export async function bulkCalculatePayslips(
       ),
       cakeBonus: cakeBonusByPosition[profile.position ?? ""]?.amount ?? 0,
       cakeBonusNote: cakeBonusByPosition[profile.position ?? ""]?.note,
+      positionBonus: positionBonusFor(profile.position),
     };
     const sig = computeInputsSignature(inputs);
     if (
@@ -1925,6 +1937,7 @@ export async function calculatePayslip(
           return { cakeBonus: detail?.amount ?? 0, cakeBonusNote: detail?.note };
         })()
       : { cakeBonus: 0 }),
+    positionBonus: positionBonusFor(profileRes.data?.position),
   };
 
   // Skip-if-clean: if signature matches existing, no work needed.
