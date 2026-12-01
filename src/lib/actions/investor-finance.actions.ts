@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/supabase/cached";
 import { POS_QRIS_CATEGORY } from "@/lib/cashflow/categories";
 import { computeLatestBalance } from "@/lib/cashflow/balance";
+import { loadLatestBalance } from "@/lib/cashflow/latest-balance";
 import { getMayarWithdrawalAdjustment } from "@/lib/cashflow/mayar-balance";
 import { createAdminClient } from "@/lib/actions/_supabase-admin";
 import type { ChronoRow } from "@/lib/cashflow/chronological";
@@ -23,41 +24,9 @@ export async function getBankAccountBalance(accId: string): Promise<number> {
   const user = await getCurrentUser();
   if (!user) return 0;
   const supabase = await createClient();
-  const { data: stmts } = await supabase
-    .from("cashflow_statements")
-    .select("id")
-    .eq("bank_account_id", accId);
-  const stmtIds = (stmts ?? []).map((s) => s.id);
-  if (stmtIds.length === 0) return 0;
-  const rows: ChronoRow[] = [];
-  const PAGE = 1000;
-  for (let offset = 0; ; offset += PAGE) {
-    const { data, error } = await supabase
-      .from("cashflow_transactions")
-      .select(
-        "transaction_date, transaction_time, debit, credit, running_balance, sort_order"
-      )
-      .in("statement_id", stmtIds)
-      // ORDER BY wajib sebelum .range(): tanpa kunci unik, Postgres tidak
-      // menjamin urutan, sehingga paginasi bisa melewatkan sebagian baris
-      // DAN menggandakan sebagian lain — hasilnya beda tiap pemanggilan.
-      .order("id", { ascending: true })
-      .range(offset, offset + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    for (const t of data) {
-      rows.push({
-        date: t.transaction_date,
-        time: t.transaction_time,
-        debit: Number(t.debit),
-        credit: Number(t.credit),
-        runningBalance:
-          t.running_balance !== null ? Number(t.running_balance) : null,
-        sortOrder: t.sort_order,
-      });
-    }
-    if (data.length < PAGE) break;
-  }
-  const ledgerBalance = computeLatestBalance(rows);
+  const ledgerBalance = await loadLatestBalance(supabase, accId)
+    .then((r) => r.balance)
+    .catch(() => 0);
 
   // Rekening Mayar: ledger hanya naik, kurangi yang sudah dicairkan —
   // angka yang sama dengan landing admin.
@@ -90,42 +59,9 @@ export async function getCashAccountBalance(
   const user = await getCurrentUser();
   if (!user) return 0;
   const supabase = await createClient();
-  const { data: stmts } = await supabase
-    .from("cashflow_statements")
-    .select("id")
-    .eq("bank_account_id", accId);
-  const stmtIds = (stmts ?? []).map((s) => s.id);
-  if (stmtIds.length === 0) return 0;
-  const rows: ChronoRow[] = [];
-  const PAGE = 1000;
-  for (let offset = 0; ; offset += PAGE) {
-    const { data, error } = await supabase
-      .from("cashflow_transactions")
-      .select(
-        "transaction_date, transaction_time, debit, credit, running_balance, category, sort_order"
-      )
-      .in("statement_id", stmtIds)
-      // ORDER BY wajib sebelum .range(): tanpa kunci unik, Postgres tidak
-      // menjamin urutan, sehingga paginasi bisa melewatkan sebagian baris
-      // DAN menggandakan sebagian lain — hasilnya beda tiap pemanggilan.
-      .order("id", { ascending: true })
-      .range(offset, offset + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    for (const t of data) {
-      if (t.category === POS_QRIS_CATEGORY) continue;
-      rows.push({
-        date: t.transaction_date,
-        time: t.transaction_time,
-        debit: Number(t.debit),
-        credit: Number(t.credit),
-        runningBalance:
-          t.running_balance !== null ? Number(t.running_balance) : null,
-        sortOrder: t.sort_order,
-      });
-    }
-    if (data.length < PAGE) break;
-  }
-  return computeLatestBalance(rows);
+  return loadLatestBalance(supabase, accId, POS_QRIS_CATEGORY)
+    .then((r) => r.balance)
+    .catch(() => 0);
 }
 
 /**

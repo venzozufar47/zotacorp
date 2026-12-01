@@ -11299,6 +11299,10 @@ export type Database = {
         }
         Returns: string
       }
+      cashflow_balance_parts: {
+        Args: { p_account_id: string; p_exclude_category?: string }
+        Returns: Json
+      }
       voice_sweep_stale_presence: { Args: never; Returns: number }
       yeobo_branch_investment: {
         Args: never

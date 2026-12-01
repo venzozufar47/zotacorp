@@ -2,9 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentRole } from "@/lib/supabase/cached";
-import { computeLatestBalance } from "@/lib/cashflow/balance";
+import { loadLatestBalance } from "@/lib/cashflow/latest-balance";
 import { POS_QRIS_CATEGORY } from "@/lib/cashflow/categories";
-import type { ChronoRow } from "@/lib/cashflow/chronological";
 
 export interface CashBalanceRow {
   branch: string;
@@ -47,54 +46,13 @@ export async function getHaengbocakeCashBalances(): Promise<CashBalanceRow[]> {
     default_branch: string | null;
   }>) {
     const branch = acct.default_branch ?? "-";
-    const { data: stmts } = await supabase
-      .from("cashflow_statements")
-      .select("id")
-      .eq("bank_account_id", acct.id);
-    const stmtIds = ((stmts ?? []) as Array<{ id: string }>).map((s) => s.id);
-    if (stmtIds.length === 0) {
-      rows.push({ branch, balance: 0 });
-      continue;
-    }
-
-    const chrono: ChronoRow[] = [];
-    const PAGE = 1000;
-    for (let offset = 0; ; offset += PAGE) {
-      const { data } = await supabase
-        .from("cashflow_transactions")
-        .select(
-          "transaction_date, transaction_time, debit, credit, running_balance, category, sort_order"
-        )
-        .in("statement_id", stmtIds)
-        .order("id", { ascending: true })
-        .range(offset, offset + PAGE - 1);
-      if (!data || data.length === 0) break;
-      for (const t of data as Array<{
-        transaction_date: string;
-        transaction_time: string | null;
-        debit: number | string;
-        credit: number | string;
-        running_balance: number | string | null;
-        category: string | null;
-        sort_order: number | null;
-      }>) {
-        // Cash rekening menampung cash + QRIS sale POS dalam satu ledger;
-        // saldo FISIK = tanpa QRIS non-operasional (sama seperti
-        // getAccountSummaries).
-        if (t.category === POS_QRIS_CATEGORY) continue;
-        chrono.push({
-          date: t.transaction_date,
-          time: t.transaction_time,
-          debit: Number(t.debit),
-          credit: Number(t.credit),
-          runningBalance:
-            t.running_balance !== null ? Number(t.running_balance) : null,
-          sortOrder: t.sort_order,
-        });
-      }
-      if (data.length < PAGE) break;
-    }
-    rows.push({ branch, balance: computeLatestBalance(chrono) });
+    // Cash rekening menampung cash + QRIS sale POS dalam satu ledger;
+    // saldo FISIK = tanpa QRIS non-operasional (sama seperti
+    // getAccountSummaries).
+    const balance = await loadLatestBalance(supabase, acct.id, POS_QRIS_CATEGORY)
+      .then((r) => r.balance)
+      .catch(() => 0);
+    rows.push({ branch, balance });
   }
   return rows;
 }

@@ -14,8 +14,7 @@ import { createAdminClient } from "./_supabase-admin";
 import { requireAdmin, requireProcurementForBu, type ActionResult } from "./_gates";
 import { posAccountFilterForCostingBrand } from "@/lib/costing/brands";
 import { currentDrawerCash, type DrawerCashNow } from "@/lib/pos/shift-data";
-import { computeLatestBalance } from "@/lib/cashflow/balance";
-import type { ChronoRow } from "@/lib/cashflow/chronological";
+import { loadLatestBalance } from "@/lib/cashflow/latest-balance";
 import { POS_QRIS_CATEGORY } from "@/lib/cashflow/categories";
 import { walletTransferNet } from "@/lib/procurement/pocket-transfers";
 
@@ -55,34 +54,7 @@ async function resolveAccount(admin: Admin, businessUnit: string): Promise<{ id:
 
 /** Saldo kas di buku (Keuangan) rekening ini, tanpa QRIS — angka yang sama dengan "Saldo terakhir" di Keuangan. */
 async function ledgerCashBalance(admin: Admin, accountId: string): Promise<number> {
-  const { data: stmts } = await admin.from("cashflow_statements").select("id").eq("bank_account_id", accountId);
-  const ids = (stmts ?? []).map((s) => s.id);
-  if (ids.length === 0) return 0;
-  const rows: ChronoRow[] = [];
-  const PAGE = 1000;
-  for (let offset = 0; ; offset += PAGE) {
-    const { data, error } = await admin
-      .from("cashflow_transactions")
-      .select("transaction_date, transaction_time, debit, credit, running_balance, category, sort_order")
-      .in("statement_id", ids)
-      .order("id", { ascending: true })
-      .range(offset, offset + PAGE - 1);
-    if (error) throw new Error("Gagal membaca buku kas");
-    if (!data || data.length === 0) break;
-    for (const t of data) {
-      if (t.category === POS_QRIS_CATEGORY) continue;
-      rows.push({
-        date: t.transaction_date,
-        time: t.transaction_time,
-        debit: Number(t.debit),
-        credit: Number(t.credit),
-        runningBalance: t.running_balance !== null ? Number(t.running_balance) : null,
-        sortOrder: t.sort_order,
-      });
-    }
-    if (data.length < PAGE) break;
-  }
-  return computeLatestBalance(rows);
+  return (await loadLatestBalance(admin, accountId, POS_QRIS_CATEGORY)).balance;
 }
 
 async function buildPosition(admin: Admin, businessUnit: string, withBook: boolean): Promise<CashPosition | null> {
