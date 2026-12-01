@@ -1723,16 +1723,29 @@ export async function bulkFinalizePayslipsForMonth(
   // Periksa SEBELUM menulis. Kalau ada satu saja yang belum lengkap,
   // tidak ada yang difinalisasi — finalisasi massal harus all-or-nothing
   // supaya admin tidak perlu menebak siapa yang sudah terlanjur terbit.
-  const { data: drafts } = await supabase
+  const { data: drafts, error: draftsErr } = await supabase
     .from("payslips")
-    .select("id")
+    .select("id, user_id")
     .eq("month", month)
     .eq("year", year)
     .eq("status", "draft");
-  const blockers = await collectFinalizeBlockers(
-    supabase,
-    (drafts ?? []).map((d) => d.id)
-  );
+  if (draftsErr) return { finalizedCount: 0, error: draftsErr.message };
+
+  // Hanya karyawan yang tampil di daftar penggajian. Sisa draft milik yang
+  // sudah resign atau dikecualikan tidak boleh menahan, apalagi ikut terbit.
+  const { data: payrollProfiles, error: profilesErr } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("is_active", true)
+    .eq("payslip_excluded", false)
+    .neq("role", "investor")
+    .in("id", (drafts ?? []).map((d) => d.user_id));
+  if (profilesErr) return { finalizedCount: 0, error: profilesErr.message };
+  const inPayroll = new Set((payrollProfiles ?? []).map((p) => p.id));
+  const ids = (drafts ?? []).filter((d) => inPayroll.has(d.user_id)).map((d) => d.id);
+  if (ids.length === 0) return { finalizedCount: 0 };
+
+  const blockers = await collectFinalizeBlockers(supabase, ids);
   if (blockers.length > 0) {
     return { finalizedCount: 0, error: describeFinalizeBlockers(blockers) };
   }
@@ -1740,8 +1753,7 @@ export async function bulkFinalizePayslipsForMonth(
   const { data, error } = await supabase
     .from("payslips")
     .update({ status: "finalized", updated_at: new Date().toISOString() })
-    .eq("month", month)
-    .eq("year", year)
+    .in("id", ids)
     .eq("status", "draft")
     .select("id, user_id");
   if (error) return { finalizedCount: 0, error: error.message };
