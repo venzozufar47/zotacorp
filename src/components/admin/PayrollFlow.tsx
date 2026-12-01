@@ -413,6 +413,7 @@ export function PayrollFlow({
       {openRow && (
         <EmployeeDrawer
           row={openRow}
+          allRows={rows}
           month={month}
           year={year}
           onClose={() => setOpenId(null)}
@@ -524,11 +525,13 @@ function EmployeeLine({
 /** Laci samping: rincian slip dan pengaturan gaji satu karyawan. */
 function EmployeeDrawer({
   row,
+  allRows,
   month,
   year,
   onClose,
 }: {
   row: EmployeeRow;
+  allRows: EmployeeRow[];
   month: number;
   year: number;
   onClose: () => void;
@@ -660,10 +663,9 @@ function EmployeeDrawer({
       )}
 
       <Disclosure title="Pengaturan gaji" defaultOpen={!payslip}>
-        {/* Satu karyawan: kolom nama dan judul unit tidak perlu. */}
-        <div className="space-y-3 [&_[data-group-row]]:hidden [&_th:first-child]:hidden [&_td:first-child]:hidden [&_select]:min-w-36">
+        <div className="space-y-2">
           <CompensationBasisSection rows={one} />
-          <ExpectedDaysSection rows={one} month={month} year={year} />
+          <ExpectedDaysSection userId={row.userId} rows={allRows} month={month} year={year} />
           <OvertimePenaltySection rows={one} />
           <ExtraWorkSection rows={one} />
         </div>

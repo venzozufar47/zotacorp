@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Lock, Save, RotateCcw } from "lucide-react";
+import { Save, RotateCcw } from "lucide-react";
 import {
   bulkUpsertPayslipSettings,
   saveDeliverables,
@@ -62,50 +62,88 @@ export interface EmployeeRow {
   extraWorkLogs: ExtraWorkLogRow[];
 }
 
-/** Cell placeholder untuk field yang tidak relevan di mode terpilih
- *  (mis. OT fixed/day saat mode hourly_tiered). Menggantikan disabled
- *  greyed-out input → cleaner table. */
-/** Auto-derived hourly OT rate display (replaces input for hourly_tiered).
- *  Shows the formula multiplier + the resolved Rp/jam so admin sees what
- *  it'll cost without needing to do the math themselves. */
-function HourlyTieredCell({
-  baseSalary,
-  expectedDays,
-  stdHours,
-  multiplier,
-  suffix,
+const FIELD_CLASS =
+  "h-11 w-full min-w-0 rounded-lg border border-border bg-card px-3 text-sm text-foreground disabled:bg-muted disabled:text-muted-foreground";
+
+/** Label di atas, kontrol di bawah. Semua bidang pengaturan memakai ini. */
+function Field({
+  label,
+  help,
+  children,
 }: {
-  baseSalary: number;
-  expectedDays: number;
-  stdHours: number;
-  multiplier: number;
-  suffix: string;
+  label: string;
+  help?: React.ReactNode;
+  children: React.ReactNode;
 }) {
-  const hourly =
-    expectedDays > 0 && stdHours > 0
-      ? Math.round((baseSalary / (expectedDays * stdHours)) * multiplier)
-      : null;
   return (
-    <div className="text-right tabular-nums">
-      <p className="text-[11px] font-semibold">
-        {multiplier}
-        {suffix}
-      </p>
-      <p
-        className="text-[10px] text-muted-foreground"
-        title={`${baseSalary} / (${expectedDays} hari × ${stdHours} jam) × ${multiplier}`}
-      >
-        {hourly != null ? `≈ ${formatRp(hourly)}/jam` : "—"}
-      </p>
-    </div>
+    <label className="block min-w-0 space-y-1">
+      <span className="block text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+      {help && <span className="block text-xs text-muted-foreground">{help}</span>}
+    </label>
   );
 }
 
-function MutedCellText({ children = "—" }: { children?: React.ReactNode }) {
+function CheckField({
+  label,
+  help,
+  checked,
+  onChange,
+}: {
+  label: string;
+  help?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
   return (
-    <span className="block text-center text-[10px] text-muted-foreground/40">
-      {children}
-    </span>
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
+      />
+      <span className="min-w-0">
+        <span className="block text-sm text-foreground">{label}</span>
+        {help && <span className="block text-xs text-muted-foreground">{help}</span>}
+      </span>
+    </label>
+  );
+}
+
+/** Tujuh tombol hari selebar wadah, tanpa gulir samping. */
+function WeekdayPicker({
+  selected,
+  onToggle,
+  toneFor,
+}: {
+  selected: number[];
+  onToggle: (dow: number) => void;
+  toneFor?: (dow: number) => string | undefined;
+}) {
+  return (
+    <div className="grid grid-cols-7 gap-1">
+      {WEEKDAY_LABELS.map((lbl, idx) => {
+        const active = selected.includes(idx);
+        return (
+          <button
+            key={idx}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onToggle(idx)}
+            className={
+              "h-11 min-w-0 cursor-pointer rounded-lg border text-xs font-semibold transition-colors " +
+              (toneFor?.(idx) ??
+                (active
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border text-muted-foreground hover:text-foreground"))
+            }
+          >
+            {lbl}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -236,131 +274,13 @@ function buildPairedPreview(opts: {
   };
 }
 
-/** Warna pill per basis — supaya admin scan tabel lebih cepat. */
-function basisSelectClass(basis: Basis): string {
-  switch (basis) {
-    case "presence":
-      return "border-sky-300 bg-sky-50 text-sky-900";
-    case "deliverables":
-      return "border-purple-300 bg-purple-50 text-purple-900";
-    case "both":
-      return "border-amber-300 bg-amber-50 text-amber-900";
-    case "fixed":
-      return "border-emerald-300 bg-emerald-50 text-emerald-900";
-    case "daily":
-      return "border-rose-300 bg-rose-50 text-rose-900";
-  }
-}
-
-
-// Generic single-field section.
-function NumericSection({
-  title,
-  description,
-  field,
-  rows,
-  format = "number",
-  step = 1,
-}: {
-  title: string;
-  description?: string;
-  field: keyof Pick<
-    PayslipSettings,
-    | "monthly_fixed_amount"
-    | "ot_fixed_daily_rate"
-    | "extra_work_rate_idr"
-    | "late_penalty_amount"
-    | "late_penalty_interval_min"
-  >;
-  rows: EmployeeRow[];
-  format?: "number" | "rupiah";
-  step?: number;
-}) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [pending, startTransition] = useTransition();
-  const router = useRouter();
-
-  const dirtyUserIds = useMemo(
-    () =>
-      Object.keys(drafts).filter((uid) => {
-        const orig = rows.find((r) => r.userId === uid)?.settings?.[field];
-        return drafts[uid] !== "" && Number(drafts[uid]) !== Number(orig ?? 0);
-      }),
-    [drafts, rows, field]
-  );
-
-  function reset() {
-    setDrafts({});
-  }
-
-  function save() {
-    const updates = dirtyUserIds.map((uid) => ({
-      userId: uid,
-      fields: { [field]: Number(drafts[uid]) } as Partial<PayslipSettings>,
-    }));
-    if (updates.length === 0) return;
-    startTransition(async () => {
-      const res = await bulkUpsertPayslipSettings(updates);
-      if (res.error) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(`${res.updatedCount} karyawan ter-update`);
-      setDrafts({});
-      router.refresh();
-    });
-  }
-
-  return (
-    <SectionCard
-      title={title}
-      description={description}
-      dirtyCount={dirtyUserIds.length}
-      pending={pending}
-      onSave={save}
-      onReset={reset}
-    >
-      <Table>
-        <Thead cols={["Karyawan", "Sekarang", "Baru"]} />
-        <tbody>
-          <GroupedRows
-            rows={rows}
-            colspan={3}
-            renderRow={(r) => {
-              const current = Number(r.settings?.[field] ?? 0);
-              const draft = drafts[r.userId];
-              const display =
-                format === "rupiah"
-                  ? formatRp(current)
-                  : current.toLocaleString("id-ID");
-              return (
-                <RowShell key={r.userId} locked={false}>
-                  <NameCell row={r} />
-                  <td className="px-2 py-1.5 text-right text-xs tabular-nums text-muted-foreground">
-                    {display}
-                  </td>
-                  <td className="px-2 py-1.5 w-40">
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      step={step}
-                      value={draft ?? ""}
-                      placeholder={String(current)}
-                      onChange={(e) =>
-                        setDrafts((d) => ({ ...d, [r.userId]: e.target.value }))
-                      }
-                      className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                    />
-                  </td>
-                </RowShell>
-              );
-            }}
-          />
-        </tbody>
-      </Table>
-    </SectionCard>
-  );
-}
+const BASIS_LABEL: Record<Basis, string> = {
+  presence: "Kehadiran",
+  deliverables: "Deliverables",
+  both: "Kehadiran + deliverables",
+  fixed: "Gaji tetap",
+  daily: "Gaji harian",
+};
 
 export function CompensationBasisSection({ rows }: { rows: EmployeeRow[] }) {
   type Draft = {
@@ -463,148 +383,132 @@ export function CompensationBasisSection({ rows }: { rows: EmployeeRow[] }) {
     });
   }
 
+  const r = rows[0];
+  const eff = effective(r);
+  const patch = (next: Draft) =>
+    setDrafts((d) => ({ ...d, [r.userId]: { ...d[r.userId], ...next } }));
+
   return (
     <SectionCard
-      title="Gaji pokok + basis kalkulasi"
-      description="monthly_fixed_amount + calculation_basis + bobot. Bobot auto-fill 100/0 untuk basis single; basis=both wajib total 100%."
+      title="Gaji pokok"
+      summary={`${formatRp(Number(eff.salary))}${eff.basis === "daily" ? "/hari" : ""} · ${BASIS_LABEL[eff.basis]}`}
       dirtyCount={dirtyUserIds.length}
       pending={pending}
       onSave={save}
       onReset={() => setDrafts({})}
     >
-      <Table>
-        <Thead cols={["Karyawan", "Gaji pokok", "Basis", "Att %", "Del %"]} />
-        <tbody>
-          <GroupedRows
-            rows={rows}
-            colspan={5}
-            renderRow={(r) => {
-              const eff = effective(r);
-              return (
-                <RowShell key={r.userId} locked={false}>
-                  <NameCell row={r} />
-                  <td className="px-2 py-1.5 w-36">
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min={0}
-                        step={eff.basis === "daily" ? 5000 : 50000}
-                        value={eff.salary}
-                        onChange={(e) =>
-                          setDrafts((d) => ({
-                            ...d,
-                            [r.userId]: { ...d[r.userId], salary: e.target.value },
-                          }))
-                        }
-                        className={
-                          "w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right " +
-                          (eff.basis === "daily" ? "pr-9" : "")
-                        }
-                      />
-                      {eff.basis === "daily" && (
-                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-rose-500">
-                          /hari
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-2 py-1.5 w-44">
-                    <select
-                      value={eff.basis}
-                      onChange={(e) =>
-                        setDrafts((d) => ({
-                          ...d,
-                          [r.userId]: {
-                            ...d[r.userId],
-                            basis: e.target.value as Basis,
-                          },
-                        }))
-                      }
-                      className={
-                        "w-full h-8 rounded-md border px-2 text-xs font-semibold " +
-                        basisSelectClass(eff.basis)
-                      }
-                    >
-                      <option value="presence">Presence</option>
-                      <option value="deliverables">Deliverables</option>
-                      <option value="both">Both</option>
-                      <option value="fixed">Gaji tetap</option>
-                      <option value="daily">Gaji harian</option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-1.5 w-20">
-                    {eff.basis === "both" ? (
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={eff.attendance}
-                        onChange={(e) =>
-                          setDrafts((d) => ({
-                            ...d,
-                            [r.userId]: {
-                              ...d[r.userId],
-                              attendance: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : (
-                      <MutedCellText>{eff.attendance}%</MutedCellText>
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-20">
-                    {eff.basis === "both" ? (
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={eff.deliverables}
-                        onChange={(e) =>
-                          setDrafts((d) => ({
-                            ...d,
-                            [r.userId]: {
-                              ...d[r.userId],
-                              deliverables: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : (
-                      <MutedCellText>{eff.deliverables}%</MutedCellText>
-                    )}
-                  </td>
-                </RowShell>
-              );
-            }}
-          />
-        </tbody>
-      </Table>
+      <Field
+        label={eff.basis === "daily" ? "Tarif per hari (Rp)" : "Gaji pokok (Rp)"}
+        help={formatRp(Number(eff.salary))}
+      >
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={eff.basis === "daily" ? 5000 : 50000}
+          value={eff.salary}
+          onChange={(e) => patch({ salary: e.target.value })}
+          className={FIELD_CLASS + " tabular-nums"}
+        />
+      </Field>
+      <Field label="Dasar hitung">
+        <select
+          value={eff.basis}
+          onChange={(e) => patch({ basis: e.target.value as Basis })}
+          className={FIELD_CLASS}
+        >
+          {(Object.keys(BASIS_LABEL) as Basis[]).map((b) => (
+            <option key={b} value={b}>
+              {BASIS_LABEL[b]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {eff.basis === "both" && (
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Bobot kehadiran (%)">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={eff.attendance}
+              onChange={(e) => patch({ attendance: e.target.value })}
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Bobot deliverables (%)">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={eff.deliverables}
+              onChange={(e) => patch({ deliverables: e.target.value })}
+              className={FIELD_CLASS}
+            />
+          </Field>
+        </div>
+      )}
     </SectionCard>
   );
 }
 
 export function ExtraWorkSection({ rows }: { rows: EmployeeRow[] }) {
+  const r = rows[0];
+  const current = Number(r.settings?.extra_work_rate_idr ?? 0);
+  const [draft, setDraft] = useState("");
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const dirty = draft !== "" && Number(draft) !== current;
+
+  function save() {
+    startTransition(async () => {
+      const res = await bulkUpsertPayslipSettings([
+        { userId: r.userId, fields: { extra_work_rate_idr: Number(draft) } },
+      ]);
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Tarif kerja ekstra tersimpan");
+      setDraft("");
+      router.refresh();
+    });
+  }
+
   return (
-    <NumericSection
-      title="Extra work rate"
-      description="extra_work_rate_idr — IDR per entry di extra_work_logs."
-      field="extra_work_rate_idr"
-      rows={rows}
-      format="rupiah"
-      step={5000}
-    />
+    <SectionCard
+      title="Tarif kerja ekstra"
+      summary={formatRp(current)}
+      dirtyCount={dirty ? 1 : 0}
+      pending={pending}
+      onSave={save}
+      onReset={() => setDraft("")}
+    >
+      <Field label="Rupiah per entri">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={5000}
+          value={draft}
+          placeholder={String(current)}
+          onChange={(e) => setDraft(e.target.value)}
+          className={FIELD_CLASS + " tabular-nums"}
+        />
+      </Field>
+    </SectionCard>
   );
 }
 
 
 export function ExpectedDaysSection({
+  userId,
   rows,
   month,
   year,
 }: {
+  userId: string;
+  /** Semua karyawan: pola selang-seling butuh daftar pasangan. */
   rows: EmployeeRow[];
   month: number;
   year: number;
@@ -787,325 +691,186 @@ export function ExpectedDaysSection({
     }));
   }
 
+  const r = rows.find((x) => x.userId === userId)!;
+  const basis = r.settings?.calculation_basis;
+  // Deliverables dan gaji tetap tidak menghitung kehadiran. Gaji harian tetap
+  // memakai hari kerja sebagai kuota lembur hari ekstra.
+  if (basis === "deliverables" || basis === "fixed") {
+    return (
+      <p className="rounded-lg border border-border bg-card px-3 py-3 text-xs text-muted-foreground">
+        Hari kerja tidak dipakai untuk dasar hitung ini.
+      </p>
+    );
+  }
+
+  const eff = effective(r);
+  const patch = (next: Draft) =>
+    setDrafts((d) => ({ ...d, [r.userId]: { ...d[r.userId], ...next } }));
+  const isPaired = eff.mode === "paired_alternating";
+  const partnerRow = eff.partnerUserId
+    ? rows.find((x) => x.userId === eff.partnerUserId)
+    : null;
+  const partnerWeekdays = partnerRow ? effective(partnerRow).weekdays : [];
+  const sharedSet = new Set(eff.weekdays.filter((d) => partnerWeekdays.includes(d)));
+  const togetherSet = new Set(eff.together.filter((d) => sharedSet.has(d)));
+  const sharedDays = [...sharedSet].sort((a, b) => a - b);
+  const preview =
+    isPaired && partnerRow
+      ? buildPairedPreview({
+          month,
+          year,
+          myWeekdays: eff.weekdays,
+          partnerWeekdays,
+          primary: eff.primary,
+          anchorIso:
+            r.settings?.expected_pair_anchor ??
+            `${year}-${String(month).padStart(2, "0")}-01`,
+          together: eff.together,
+          myName: r.fullName,
+          partnerName: partnerRow.fullName,
+        })
+      : null;
+
+  const weekdayNames =
+    [...eff.weekdays]
+      .sort((a, b) => a - b)
+      .map((d) => WEEKDAY_LABELS[d])
+      .join(", ") || "belum dipilih";
+  const summary =
+    eff.mode === "manual"
+      ? `${eff.days} hari per bulan`
+      : eff.mode === "weekly_pattern"
+        ? weekdayNames
+        : isPaired
+          ? `Selang-seling${preview ? ` · ${preview.myCount} hari` : ""}`
+          : "Gaji tetap";
+
   return (
     <SectionCard
       title="Hari kerja"
-      description={`expected_days_mode + expected_work_days + expected_weekdays. Kolom "auto" pola selang-seling dihitung untuk periode ${new Date(
-        year,
-        month - 1
-      ).toLocaleDateString("id-ID", {
-        month: "long",
-        year: "numeric",
-      })} (ubah lewat Periode di atas). Untuk basis gaji harian, angka ini dipakai sebagai KUOTA lembur bulanan (hari ekstra), bukan prorata.`}
+      summary={summary}
       dirtyCount={dirtyUserIds.length}
       pending={pending}
       onSave={save}
       onReset={() => setDrafts({})}
     >
-      <Table>
-        <Thead cols={["Karyawan", "Mode", "Hari (manual)", "Weekday pattern"]} />
-        <tbody>
-          <GroupedRows
-            rows={rows}
-            colspan={4}
-            renderRow={(r) => {
-              // Hari kerja tidak relevan untuk basis=deliverables atau
-              // basis=fixed — keduanya skip kalkulasi attendance. Basis=daily
-              // TETAP aktif: hari kerja dipakai sebagai KUOTA lembur bulanan
-              // (hari ekstra), bukan untuk prorata gaji.
-              const basis = r.settings?.calculation_basis;
-              if (basis === "deliverables" || basis === "fixed") {
-                const label =
-                  basis === "fixed"
-                    ? "Basis = Gaji tetap — hari kerja tidak dipakai dalam kalkulasi."
-                    : "Basis = deliverables saja — hari kerja tidak dipakai dalam kalkulasi.";
-                return (
-                  <RowShell key={r.userId} locked={true}>
-                    <NameCell row={r} />
-                    <td
-                      colSpan={3}
-                      className="px-2 py-1.5 text-[11px] text-muted-foreground italic"
-                    >
-                      {label}
-                    </td>
-                  </RowShell>
-                );
-              }
-              const eff = effective(r);
-              const isPaired = eff.mode === "paired_alternating";
-              const partnerRow = eff.partnerUserId
-                ? rows.find((x) => x.userId === eff.partnerUserId)
-                : null;
-              const partnerWeekdays = partnerRow
-                ? effective(partnerRow).weekdays
-                : [];
-              const sharedSet = new Set(
-                eff.weekdays.filter((d) => partnerWeekdays.includes(d))
-              );
-              const togetherSet = new Set(
-                eff.together.filter((d) => sharedSet.has(d))
-              );
-              const sharedDays = [...sharedSet].sort((a, b) => a - b);
-              const preview =
-                isPaired && partnerRow
-                  ? buildPairedPreview({
-                      month,
-                      year,
-                      myWeekdays: eff.weekdays,
-                      partnerWeekdays,
-                      primary: eff.primary,
-                      anchorIso:
-                        r.settings?.expected_pair_anchor ??
-                        `${year}-${String(month).padStart(2, "0")}-01`,
-                      together: eff.together,
-                      myName: r.fullName,
-                      partnerName: partnerRow.fullName,
-                    })
-                  : null;
-              return (
-                <RowShell key={r.userId} locked={false}>
-                  <NameCell row={r} />
-                  <td className="px-2 py-1.5 w-40">
-                    <select
-                      value={eff.mode}
-                      onChange={(e) =>
-                        setDrafts((d) => ({
-                          ...d,
-                          [r.userId]: {
-                            ...d[r.userId],
-                            mode: e.target.value as ExpectedDaysMode,
-                          },
-                        }))
-                      }
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
-                    >
-                      <option value="manual">Manual</option>
-                      <option value="weekly_pattern">Weekly pattern</option>
-                      <option value="paired_alternating">
-                        Selang-seling berpasangan
-                      </option>
-                      <option value="none">Gaji tetap</option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-1.5 w-24">
-                    {eff.mode === "manual" ? (
-                      <input
-                        type="number"
-                        min={1}
-                        max={31}
-                        value={eff.days}
-                        onChange={(e) =>
-                          setDrafts((d) => ({
-                            ...d,
-                            [r.userId]: {
-                              ...d[r.userId],
-                              days: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : isPaired && preview ? (
-                      <div className="text-right tabular-nums">
-                        <p className="text-[11px] font-semibold text-primary">
-                          {preview.myCount}
-                        </p>
-                        <p className="text-[9px] text-muted-foreground">auto</p>
-                      </div>
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5">
-                    {eff.mode === "weekly_pattern" ? (
-                      <div className="flex gap-1">
-                        {WEEKDAY_LABELS.map((lbl, idx) => {
-                          const active = eff.weekdays.includes(idx);
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() =>
-                                toggleWeekday(r.userId, idx, eff.weekdays)
-                              }
-                              className={
-                                "h-7 w-9 rounded-md border text-[10px] font-semibold transition " +
-                                (active
-                                  ? "border-primary bg-primary/15 text-primary"
-                                  : "border-border text-muted-foreground hover:text-foreground")
-                              }
-                          >
-                              {lbl}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : isPaired ? (
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={eff.partnerUserId ?? ""}
-                            onChange={(e) =>
-                              setDrafts((d) => ({
-                                ...d,
-                                [r.userId]: {
-                                  ...d[r.userId],
-                                  partnerUserId: e.target.value || null,
-                                },
-                              }))
-                            }
-                            className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[12rem]"
-                          >
-                            <option value="">— pilih partner —</option>
-                            {rows
-                              .filter((x) => x.userId !== r.userId)
-                              .map((x) => (
-                                <option key={x.userId} value={x.userId}>
-                                  {x.fullName}
-                                </option>
-                              ))}
-                          </select>
-                          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                            <input
-                              type="checkbox"
-                              checked={eff.primary}
-                              onChange={(e) =>
-                                setDrafts((d) => ({
-                                  ...d,
-                                  [r.userId]: {
-                                    ...d[r.userId],
-                                    primary: e.target.checked,
-                                  },
-                                }))
-                              }
-                              className="h-3 w-3 accent-primary"
-                            />
-                            masuk duluan
-                          </label>
-                        </div>
-                        <div className="flex gap-1">
-                          {WEEKDAY_LABELS.map((lbl, idx) => {
-                            const active = eff.weekdays.includes(idx);
-                            const shared = sharedSet.has(idx);
-                            const bareng = togetherSet.has(idx);
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() =>
-                                  toggleWeekday(r.userId, idx, eff.weekdays)
-                                }
-                                className={
-                                  "h-7 w-9 rounded-md border text-[10px] font-semibold transition " +
-                                  (shared
-                                    ? bareng
-                                      ? "border-emerald-400 bg-emerald-100 text-emerald-900"
-                                      : "border-amber-400 bg-amber-100 text-amber-900"
-                                    : active
-                                      ? "border-primary bg-primary/15 text-primary"
-                                      : "border-border text-muted-foreground hover:text-foreground")
-                                }
-                                title={
-                                  shared
-                                    ? bareng
-                                      ? "Hari irisan — bareng (keduanya masuk)"
-                                      : "Hari irisan — gantian (selang-seling)"
-                                    : undefined
-                                }
-                              >
-                                {lbl}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {sharedDays.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[9px] uppercase tracking-wide text-muted-foreground">
-                              Hari irisan:
-                            </span>
-                            {sharedDays.map((dow) => {
-                              const bareng = togetherSet.has(dow);
-                              return (
-                                <button
-                                  key={dow}
-                                  type="button"
-                                  onClick={() =>
-                                    toggleTogether(r.userId, dow, eff.together)
-                                  }
-                                  className={
-                                    "h-6 rounded-full border px-2 text-[10px] font-medium transition " +
-                                    (bareng
-                                      ? "border-emerald-400 bg-emerald-50 text-emerald-800"
-                                      : "border-amber-400 bg-amber-50 text-amber-800")
-                                  }
-                                  title="Klik untuk ganti gantian ⇄ bareng"
-                                >
-                                  {WEEKDAY_LABELS[dow]}:{" "}
-                                  {bareng ? "bareng 👥" : "gantian ⇄"}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-                        {preview && preview.lines.length > 0 ? (
-                          <div className="space-y-0.5">
-                            {preview.lines.map((ln) =>
-                              ln.mode === "bareng" ? (
-                                <p
-                                  key={ln.label}
-                                  className="text-[10px] text-muted-foreground"
-                                >
-                                  <span className="font-semibold text-emerald-700">
-                                    {ln.label}:
-                                  </span>{" "}
-                                  berdua bareng tiap minggu ({ln.count}×)
-                                </p>
-                              ) : (
-                                <p
-                                  key={ln.label}
-                                  className="text-[10px] text-muted-foreground"
-                                >
-                                  <span className="font-semibold text-amber-700">
-                                    {ln.label}:
-                                  </span>{" "}
-                                  {ln.seq.map((s, i) => (
-                                    <span key={i}>
-                                      <span
-                                        className={
-                                          s.mine
-                                            ? "font-semibold text-foreground"
-                                            : ""
-                                        }
-                                      >
-                                        {s.name}
-                                      </span>
-                                      {i < ln.seq.length - 1 ? " · " : ""}
-                                    </span>
-                                  ))}
-                                </p>
-                              )
-                            )}
-                          </div>
-                        ) : isPaired && !partnerRow ? (
-                          <p className="text-[10px] text-muted-foreground italic">
-                            Pilih partner untuk menghitung otomatis.
-                          </p>
-                        ) : preview && preview.lines.length === 0 ? (
-                          <p className="text-[10px] text-muted-foreground italic">
-                            Tidak ada hari irisan — semua hari dihitung penuh.
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                </RowShell>
-              );
-            }}
+      <Field label="Cara hitung hari">
+        <select
+          value={eff.mode}
+          onChange={(e) => patch({ mode: e.target.value as ExpectedDaysMode })}
+          className={FIELD_CLASS}
+        >
+          <option value="manual">Jumlah hari manual</option>
+          <option value="weekly_pattern">Pola mingguan</option>
+          <option value="paired_alternating">Selang-seling berpasangan</option>
+          <option value="none">Gaji tetap</option>
+        </select>
+      </Field>
+
+      {eff.mode === "manual" && (
+        <Field label="Hari kerja per bulan">
+          <input
+            type="number"
+            min={1}
+            max={31}
+            value={eff.days}
+            onChange={(e) => patch({ days: e.target.value })}
+            className={FIELD_CLASS}
           />
-        </tbody>
-      </Table>
+        </Field>
+      )}
+
+      {eff.mode === "weekly_pattern" && (
+        <WeekdayPicker
+          selected={eff.weekdays}
+          onToggle={(d) => toggleWeekday(r.userId, d, eff.weekdays)}
+        />
+      )}
+
+      {isPaired && (
+        <>
+          <Field label="Pasangan">
+            <select
+              value={eff.partnerUserId ?? ""}
+              onChange={(e) => patch({ partnerUserId: e.target.value || null })}
+              className={FIELD_CLASS}
+            >
+              <option value="">Pilih pasangan</option>
+              {rows
+                .filter((x) => x.userId !== r.userId)
+                .map((x) => (
+                  <option key={x.userId} value={x.userId}>
+                    {x.fullName}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <CheckField
+            label="Masuk duluan"
+            checked={eff.primary}
+            onChange={(v) => patch({ primary: v })}
+          />
+          <WeekdayPicker
+            selected={eff.weekdays}
+            onToggle={(d) => toggleWeekday(r.userId, d, eff.weekdays)}
+            toneFor={(d) =>
+              !sharedSet.has(d)
+                ? undefined
+                : togetherSet.has(d)
+                  ? "border-success bg-success/15 text-foreground"
+                  : "border-warning bg-warning/15 text-foreground"
+            }
+          />
+          {sharedDays.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                Hari irisan. Ketuk untuk ganti gantian atau bareng.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sharedDays.map((dow) => (
+                  <button
+                    key={dow}
+                    type="button"
+                    onClick={() => toggleTogether(r.userId, dow, eff.together)}
+                    className={
+                      "h-11 cursor-pointer rounded-full border px-3 text-xs font-medium " +
+                      (togetherSet.has(dow)
+                        ? "border-success bg-success/15"
+                        : "border-warning bg-warning/15")
+                    }
+                  >
+                    {WEEKDAY_LABELS[dow]}: {togetherSet.has(dow) ? "bareng" : "gantian"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {preview?.lines.map((ln) => (
+            <p key={ln.label} className="text-xs text-muted-foreground">
+              <span className="font-semibold text-foreground">{ln.label}:</span>{" "}
+              {ln.mode === "bareng"
+                ? `berdua tiap minggu (${ln.count}×)`
+                : ln.seq.map((x, i) => (
+                    <span key={i}>
+                      <span className={x.mine ? "font-semibold text-foreground" : ""}>
+                        {x.name}
+                      </span>
+                      {i < ln.seq.length - 1 ? " · " : ""}
+                    </span>
+                  ))}
+            </p>
+          ))}
+          {!partnerRow ? (
+            <p className="text-xs text-muted-foreground">
+              Pilih pasangan agar jumlah hari terhitung.
+            </p>
+          ) : preview && preview.lines.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Tidak ada hari irisan, semua hari dihitung penuh.
+            </p>
+          ) : null}
+        </>
+      )}
     </SectionCard>
   );
 }
@@ -1120,6 +885,7 @@ export function OvertimePenaltySection({ rows }: { rows: EmployeeRow[] }) {
     lateAmount?: string;
     lateInterval?: string;
     monthlyOt?: boolean;
+    bonusHourly?: boolean;
   };
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [pending, startTransition] = useTransition();
@@ -1129,6 +895,7 @@ export function OvertimePenaltySection({ rows }: { rows: EmployeeRow[] }) {
     const d = drafts[r.userId] ?? {};
     return {
       monthlyOt: d.monthlyOt ?? Boolean(r.settings?.monthly_overtime_enabled),
+      bonusHourly: d.bonusHourly ?? Boolean(r.settings?.bonus_day_hourly),
       otMode: (d.otMode ??
         r.settings?.overtime_mode ??
         "fixed_per_day") as OvertimeMode,
@@ -1156,6 +923,7 @@ export function OvertimePenaltySection({ rows }: { rows: EmployeeRow[] }) {
         const eff = effective(r);
         const s = r.settings;
         if (eff.monthlyOt !== Boolean(s?.monthly_overtime_enabled)) return true;
+        if (eff.bonusHourly !== Boolean(s?.bonus_day_hourly)) return true;
         if (eff.otMode !== (s?.overtime_mode ?? "fixed_per_day")) return true;
         if (Number(eff.otFirstHour) !== Number(s?.ot_first_hour_rate ?? 0))
           return true;
@@ -1184,6 +952,7 @@ export function OvertimePenaltySection({ rows }: { rows: EmployeeRow[] }) {
         userId: uid,
         fields: {
           monthly_overtime_enabled: eff.monthlyOt,
+          bonus_day_hourly: eff.bonusHourly,
           overtime_mode: eff.otMode,
           ot_first_hour_rate:
             eff.otMode === "hourly_tiered" ? Number(eff.otFirstHour) : 0,
@@ -1216,177 +985,146 @@ export function OvertimePenaltySection({ rows }: { rows: EmployeeRow[] }) {
     setDrafts((d) => ({ ...d, [uid]: { ...d[uid], ...patch } }));
   }
 
+  const r = rows[0];
+  const eff = effective(r);
+  const basis = r.settings?.calculation_basis ?? "presence";
+  // Dua opsi hari kerja di bawah hanya berlaku bila gaji dihitung dari kehadiran.
+  const usesAttendance = basis !== "fixed" && basis !== "deliverables";
+  const multipliers = otHourlyMultipliers(eff.otMode);
+  const baseSalary = Number(r.settings?.monthly_fixed_amount ?? 0);
+  const quotaHours =
+    Number(r.settings?.expected_work_days ?? 0) *
+    Number(r.settings?.standard_working_hours ?? 8);
+  const hourly = (m: number) =>
+    quotaHours > 0 ? `${formatRp(Math.round((baseSalary / quotaHours) * m))}/jam` : "–";
+
+  const otSummary = multipliers
+    ? `${multipliers[0]}× lalu ${multipliers[1]}× per jam`
+    : eff.otMode === "half_daily"
+      ? "50% gaji harian"
+      : `${formatRp(Number(eff.otFixedDaily))} per hari`;
+  const lateSummary =
+    eff.lateMode === "none"
+      ? "Tanpa denda"
+      : eff.lateMode === "per_day"
+        ? `${formatRp(Number(eff.lateAmount))} per hari`
+        : `${formatRp(Number(eff.lateAmount))} per ${eff.lateInterval} menit`;
+
   return (
-    <SectionCard
-      title="Lembur + telat"
-      description="overtime_mode + ot_fixed_daily_rate (kalau fixed) · late_penalty_mode + amount + interval (kalau per_minutes)."
-      dirtyCount={dirtyUserIds.length}
-      pending={pending}
-      onSave={save}
-      onReset={() => setDrafts({})}
-    >
-      <Table>
-        <Thead
-          cols={[
-            "Karyawan",
-            "OT mode",
-            "OT 1st hour (Rp)",
-            "OT next hour (Rp)",
-            "OT fixed/day (Rp)",
-            "Late mode",
-            "Late amount (Rp)",
-            "Interval (mnt)",
-            "Hari ekstra → lembur",
-          ]}
-        />
-        <tbody>
-          <GroupedRows
-            rows={rows}
-            colspan={9}
-            renderRow={(r) => {
-              const eff = effective(r);
-              return (
-                <RowShell key={r.userId} locked={false}>
-                  <NameCell row={r} />
-                  <td className="px-2 py-1.5 w-40">
-                    <select
-                      value={eff.otMode}
-                      onChange={(e) =>
-                        setDraft(r.userId, {
-                          otMode: e.target.value as OvertimeMode,
-                        })
-                      }
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
-                    >
-                      <option value="hourly_tiered">Hourly tiered</option>
-                      <option value="hourly_tiered_reduced">
-                        Hourly tiered (1.2× / 1.5×)
-                      </option>
-                      <option value="fixed_per_day">Fixed per day</option>
-                      <option value="half_daily">
-                        50% gaji harian per hari OT
-                      </option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-1.5 w-32">
-                    {otHourlyMultipliers(eff.otMode) ? (
-                      <HourlyTieredCell
-                        baseSalary={Number(r.settings?.monthly_fixed_amount ?? 0)}
-                        expectedDays={Number(r.settings?.expected_work_days ?? 0)}
-                        stdHours={Number(r.settings?.standard_working_hours ?? 8)}
-                        multiplier={otHourlyMultipliers(eff.otMode)![0]}
-                        suffix="× gapok/jam"
-                      />
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-32">
-                    {otHourlyMultipliers(eff.otMode) ? (
-                      <HourlyTieredCell
-                        baseSalary={Number(r.settings?.monthly_fixed_amount ?? 0)}
-                        expectedDays={Number(r.settings?.expected_work_days ?? 0)}
-                        stdHours={Number(r.settings?.standard_working_hours ?? 8)}
-                        multiplier={otHourlyMultipliers(eff.otMode)![1]}
-                        suffix="× gapok/jam"
-                      />
-                    ) : eff.otMode === "half_daily" ? (
-                      <MutedCellText>= 50% gapok/hari</MutedCellText>
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-32">
-                    {eff.otMode === "fixed_per_day" ? (
-                      <input
-                        type="number"
-                        min={0}
-                        step={5000}
-                        value={eff.otFixedDaily}
-                        onChange={(e) =>
-                          setDraft(r.userId, { otFixedDaily: e.target.value })
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-32">
-                    <select
-                      value={eff.lateMode}
-                      onChange={(e) =>
-                        setDraft(r.userId, {
-                          lateMode: e.target.value as LatePenaltyMode,
-                        })
-                      }
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
-                    >
-                      <option value="none">None</option>
-                      <option value="per_minutes">Per minutes</option>
-                      <option value="per_day">Per day</option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-1.5 w-32">
-                    {eff.lateMode !== "none" ? (
-                      <input
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={eff.lateAmount}
-                        onChange={(e) =>
-                          setDraft(r.userId, { lateAmount: e.target.value })
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-28">
-                    {eff.lateMode === "per_minutes" ? (
-                      <input
-                        type="number"
-                        min={1}
-                        value={eff.lateInterval}
-                        onChange={(e) =>
-                          setDraft(r.userId, { lateInterval: e.target.value })
-                        }
-                        className="w-full h-8 px-2 rounded-md border border-border bg-background text-xs tabular-nums text-right"
-                      />
-                    ) : (
-                      <MutedCellText />
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 w-28 text-center">
-                    {(() => {
-                      const basis = r.settings?.calculation_basis ?? "presence";
-                      // Hanya berlaku untuk basis attendance-based (presence/
-                      // both/daily). Fixed/deliverables tak pakai kalkulasi
-                      // kehadiran, jadi toggle disembunyikan.
-                      if (basis === "fixed" || basis === "deliverables") {
-                        return <MutedCellText />;
-                      }
-                      return (
-                        <input
-                          type="checkbox"
-                          checked={eff.monthlyOt}
-                          onChange={(e) =>
-                            setDraft(r.userId, { monthlyOt: e.target.checked })
-                          }
-                          className="size-4 accent-primary cursor-pointer"
-                          title="Hari hadir di atas kuota (Hari kerja) dibayar 1 hari lembur penuh (sesuai OT mode)."
-                        />
-                      );
-                    })()}
-                  </td>
-                </RowShell>
-              );
-            }}
-          />
-        </tbody>
-      </Table>
-    </SectionCard>
+    <>
+      <SectionCard
+        title="Lembur"
+        summary={otSummary}
+        dirtyCount={dirtyUserIds.length}
+        pending={pending}
+        onSave={save}
+        onReset={() => setDrafts({})}
+      >
+        <Field label="Tarif lembur">
+          <select
+            value={eff.otMode}
+            onChange={(e) => setDraft(r.userId, { otMode: e.target.value as OvertimeMode })}
+            className={FIELD_CLASS}
+          >
+            <option value="hourly_tiered">Per jam (1,5× lalu 2×)</option>
+            <option value="hourly_tiered_reduced">Per jam (1,2× lalu 1,5×)</option>
+            <option value="fixed_per_day">Nominal tetap per hari</option>
+            <option value="half_daily">50% gaji harian per hari lembur</option>
+          </select>
+        </Field>
+        {multipliers && (
+          <dl className="grid grid-cols-2 gap-2">
+            {multipliers.map((m, i) => (
+              <div key={i} className="rounded-lg bg-muted/40 px-3 py-2">
+                <dt className="text-xs text-muted-foreground">
+                  {i === 0 ? "Jam pertama" : "Jam berikutnya"} ({m}×)
+                </dt>
+                <dd className="text-sm font-semibold tabular-nums">{hourly(m)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {eff.otMode === "fixed_per_day" && (
+          <Field label="Nominal per hari (Rp)" help={formatRp(Number(eff.otFixedDaily))}>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              step={5000}
+              value={eff.otFixedDaily}
+              onChange={(e) => setDraft(r.userId, { otFixedDaily: e.target.value })}
+              className={FIELD_CLASS + " tabular-nums"}
+            />
+          </Field>
+        )}
+        {usesAttendance && (
+          <div className="space-y-1 border-t border-border pt-2">
+            <CheckField
+              label="Bayar hari libur per jam"
+              help="Absen di luar hari kerja dibayar 2× upah per jam untuk semua jam."
+              checked={eff.bonusHourly}
+              onChange={(v) => setDraft(r.userId, { bonusHourly: v })}
+            />
+            <CheckField
+              label="Hari di atas kuota jadi lembur"
+              help="Tiap hari hadir melebihi kuota dibayar 1 hari lembur penuh."
+              checked={eff.monthlyOt}
+              onChange={(v) => setDraft(r.userId, { monthlyOt: v })}
+            />
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Denda telat"
+        summary={lateSummary}
+        dirtyCount={dirtyUserIds.length}
+        pending={pending}
+        onSave={save}
+        onReset={() => setDrafts({})}
+      >
+        <Field label="Cara denda">
+          <select
+            value={eff.lateMode}
+            onChange={(e) =>
+              setDraft(r.userId, { lateMode: e.target.value as LatePenaltyMode })
+            }
+            className={FIELD_CLASS}
+          >
+            <option value="none">Tanpa denda</option>
+            <option value="per_minutes">Per menit telat</option>
+            <option value="per_day">Per hari telat</option>
+          </select>
+        </Field>
+        {eff.lateMode !== "none" && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Denda (Rp)">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1000}
+                value={eff.lateAmount}
+                onChange={(e) => setDraft(r.userId, { lateAmount: e.target.value })}
+                className={FIELD_CLASS + " tabular-nums"}
+              />
+            </Field>
+            {eff.lateMode === "per_minutes" && (
+              <Field label="Tiap berapa menit">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={eff.lateInterval}
+                  onChange={(e) => setDraft(r.userId, { lateInterval: e.target.value })}
+                  className={FIELD_CLASS + " tabular-nums"}
+                />
+              </Field>
+            )}
+          </div>
+        )}
+      </SectionCard>
+    </>
   );
 }
 
@@ -1626,12 +1364,12 @@ function Fold({
 }) {
   return (
     <details className="group rounded-lg border border-border bg-card">
-      <summary className="flex items-center gap-2 px-3 min-h-11 cursor-pointer list-none text-sm font-medium [&::-webkit-details-marker]:hidden">
-        {title}
-        {hint && <span className="text-xs font-normal text-muted-foreground">{hint}</span>}
+      <summary className="flex items-center gap-2 px-3 py-2 min-h-11 cursor-pointer list-none text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <span className="shrink-0">{title}</span>
+        {hint && <span className="min-w-0 text-xs font-normal text-muted-foreground">{hint}</span>}
         <ChevronDown
           size={14}
-          className="ml-auto text-muted-foreground transition-transform motion-reduce:transition-none group-open:rotate-180"
+          className="ml-auto shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none group-open:rotate-180"
         />
       </summary>
       <div className="border-t border-border p-3">{children}</div>
@@ -1733,142 +1471,98 @@ function ExtraWorkEntriesEditor({
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3">
-      <h4 className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground mb-2">
-        Extra-work entries ({logs.length}) — admin override per entry
-      </h4>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border">
-              {["Tgl", "Jenis", "Catatan", "Formula", "Rate (Rp)", "× harian", ""].map(
-                (c, i) => (
-                  <th
-                    key={c + i}
-                    className="text-left py-1.5 px-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground"
-                  >
-                    {c}
-                  </th>
-                )
+    <div className="space-y-2">
+      {logs.map((log) => {
+        const eff = effective(log);
+        const dirty = isDirty(log);
+        const kindMeta = kindsByName[log.kind];
+        const resolvedFormula =
+          eff.formulaOverride !== "" ? eff.formulaOverride : (kindMeta?.formulaKind ?? "");
+        const isDailyMult = resolvedFormula === "daily_multiplier";
+        // Multiplier resolution: explicit override → kind default → fallback 1.
+        // Mirror server logic so UI preview matches actual paycheck.
+        const explicitMult =
+          eff.multiplier !== "" ? Number(eff.multiplier) : (kindMeta?.dailyMultiplier ?? 0);
+        const resolvedMultiplier = isDailyMult && explicitMult <= 0 ? 1 : explicitMult;
+        const computedDailyPay =
+          isDailyMult && dailyBase > 0 && resolvedMultiplier > 0
+            ? Math.round(dailyBase * resolvedMultiplier)
+            : null;
+        return (
+          <details key={log.id} className="rounded-lg border border-border">
+            <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 px-3 text-sm">
+              <span className="tabular-nums text-muted-foreground">{log.date.slice(5)}</span>
+              <span className="font-medium">{log.kind}</span>
+              {dirty && <span className="text-xs text-muted-foreground">belum disimpan</span>}
+              {computedDailyPay !== null && (
+                <span className="ml-auto text-xs tabular-nums">{formatRp(computedDailyPay)}</span>
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {logs.map((log) => {
-              const eff = effective(log);
-              const dirty = isDirty(log);
-              const kindMeta = kindsByName[log.kind];
-              const resolvedFormula =
-                eff.formulaOverride !== ""
-                  ? eff.formulaOverride
-                  : (kindMeta?.formulaKind ?? "");
-              const isDailyMult = resolvedFormula === "daily_multiplier";
-              // Multiplier resolution: explicit override → kind default → fallback 1.
-              // Mirror server logic so UI preview matches actual paycheck.
-              const explicitMult =
-                eff.multiplier !== ""
-                  ? Number(eff.multiplier)
-                  : (kindMeta?.dailyMultiplier ?? 0);
-              const resolvedMultiplier =
-                isDailyMult && explicitMult <= 0 ? 1 : explicitMult;
-              const computedDailyPay =
-                isDailyMult && dailyBase > 0 && resolvedMultiplier > 0
-                  ? Math.round(dailyBase * resolvedMultiplier)
-                  : null;
-              return (
-                <tr key={log.id} className="border-b border-border/50">
-                  <td className="px-2 py-1 tabular-nums text-muted-foreground whitespace-nowrap">
-                    {log.date.slice(5)}
-                  </td>
-                  <td className="px-2 py-1 font-medium">{log.kind}</td>
-                  <td className="px-2 py-1 w-48">
-                    <input
-                      type="text"
-                      value={eff.notes}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        update(log.id, { notes: e.target.value })
-                      }
-                      placeholder="—"
-                      className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs disabled:bg-muted"
-                    />
-                  </td>
-                  <td className="px-2 py-1 w-32">
-                    <select
-                      value={eff.formulaOverride}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        update(log.id, {
-                          formulaOverride: e.target.value as ExtraWorkFormula | "",
-                        })
-                      }
-                      className="w-full h-7 rounded-md border border-border bg-background text-xs disabled:bg-muted"
-                    >
-                      <option value="">(default kind)</option>
-                      <option value="fixed">Fixed</option>
-                      <option value="custom">Custom</option>
-                      <option value="daily_multiplier">× harian</option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-1 w-28">
-                    <input
-                      type="number"
-                      min={0}
-                      step={5000}
-                      disabled={disabled}
-                      value={eff.customRate}
-                      onChange={(e) =>
-                        update(log.id, { customRate: e.target.value })
-                      }
-                      placeholder="—"
-                      className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs tabular-nums text-right disabled:bg-muted"
-                    />
-                  </td>
-                  <td className="px-2 py-1 w-28">
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      disabled={disabled}
-                      value={eff.multiplier}
-                      onChange={(e) =>
-                        update(log.id, { multiplier: e.target.value })
-                      }
-                      placeholder="—"
-                      className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs tabular-nums text-right disabled:bg-muted"
-                    />
-                    {computedDailyPay !== null && (
-                      <p
-                        className="text-[10px] text-muted-foreground tabular-nums text-right mt-0.5"
-                        title={`Gapok harian ${formatRp(Math.round(dailyBase))} × ${resolvedMultiplier}${eff.multiplier === "" && (kindMeta?.dailyMultiplier ?? 0) <= 0 ? " (default 1×)" : ""}`}
-                      >
-                        = {formatRp(computedDailyPay)}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-2 py-1">
-                    {dirty && (
-                      <button
-                        type="button"
-                        onClick={() => saveOne(log)}
-                        disabled={pending || disabled}
-                        className="text-[10px] font-semibold px-2 h-7 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                      >
-                        Simpan
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[10px] text-muted-foreground mt-2 italic">
-        Override formula → kalau diset, override default kind. Custom rate cuma
-        dipakai saat formula = fixed/custom; multiplier saat formula = × harian.
-        Save individu lalu Recalc payslip untuk apply.
-      </p>
+            </summary>
+            <div className="space-y-2 border-t border-border p-3">
+              <Field label="Catatan">
+                <input
+                  type="text"
+                  value={eff.notes}
+                  disabled={disabled}
+                  onChange={(e) => update(log.id, { notes: e.target.value })}
+                  className={FIELD_CLASS}
+                />
+              </Field>
+              <Field label="Rumus">
+                <select
+                  value={eff.formulaOverride}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    update(log.id, { formulaOverride: e.target.value as ExtraWorkFormula | "" })
+                  }
+                  className={FIELD_CLASS}
+                >
+                  <option value="">Ikut jenisnya</option>
+                  <option value="fixed">Nominal tetap</option>
+                  <option value="custom">Nominal khusus</option>
+                  <option value="daily_multiplier">Kali gaji harian</option>
+                </select>
+              </Field>
+              {(resolvedFormula === "fixed" || resolvedFormula === "custom") && (
+                <Field label="Nominal (Rp)">
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    disabled={disabled}
+                    value={eff.customRate}
+                    onChange={(e) => update(log.id, { customRate: e.target.value })}
+                    className={FIELD_CLASS + " tabular-nums"}
+                  />
+                </Field>
+              )}
+              {isDailyMult && (
+                <Field label="Pengali gaji harian">
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    disabled={disabled}
+                    value={eff.multiplier}
+                    onChange={(e) => update(log.id, { multiplier: e.target.value })}
+                    className={FIELD_CLASS + " tabular-nums"}
+                  />
+                </Field>
+              )}
+              {dirty && (
+                <button
+                  type="button"
+                  onClick={() => saveOne(log)}
+                  disabled={pending || disabled}
+                  className="h-11 w-full cursor-pointer rounded-lg bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  Simpan, lalu hitung ulang slip
+                </button>
+              )}
+            </div>
+          </details>
+        );
+      })}
     </div>
   );
 }
@@ -1968,107 +1662,71 @@ function DeliverablesEditor({
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3">
-      <div className="flex items-center justify-between mb-2">
-        <h4 className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-          Deliverables
-        </h4>
+    <div className="space-y-2">
+      {rows.map((r, idx) => (
+        <div key={r.id ?? `new-${idx}`} className="space-y-2 rounded-lg border border-border p-3">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Field label="Nama">
+                <input
+                  type="text"
+                  value={r.name}
+                  onChange={(e) => update(idx, { name: e.target.value })}
+                  disabled={disabled}
+                  className={FIELD_CLASS}
+                />
+              </Field>
+            </div>
+            <button
+              type="button"
+              onClick={() => remove(idx)}
+              disabled={disabled}
+              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:text-destructive"
+              aria-label="Hapus deliverable"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ["target", "Target"],
+                ["realization", "Realisasi"],
+                ["weight_pct", "Bobot %"],
+              ] as const
+            ).map(([key, label]) => (
+              <Field key={key} label={label}>
+                <input
+                  type="number"
+                  value={r[key]}
+                  onChange={(e) => update(idx, { [key]: e.target.value })}
+                  disabled={disabled}
+                  className={FIELD_CLASS + " tabular-nums"}
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="flex flex-wrap justify-between gap-2">
+        <button
+          type="button"
+          onClick={add}
+          disabled={disabled}
+          className="inline-flex h-11 cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border px-3 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50"
+        >
+          <Plus size={14} />
+          Tambah
+        </button>
         <button
           type="button"
           onClick={save}
           disabled={pending || disabled}
-          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+          className="h-11 cursor-pointer rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
         >
           {pending ? "Menyimpan…" : "Simpan deliverables"}
         </button>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border">
-              <th className="text-left py-1.5 px-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-                Nama
-              </th>
-              <th className="text-right py-1.5 px-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-                Target
-              </th>
-              <th className="text-right py-1.5 px-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-                Realization
-              </th>
-              <th className="text-right py-1.5 px-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-                Bobot %
-              </th>
-              <th className="w-8" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, idx) => (
-              <tr key={r.id ?? `new-${idx}`} className="border-b border-border/50">
-                <td className="px-2 py-1">
-                  <input
-                    type="text"
-                    value={r.name}
-                    onChange={(e) => update(idx, { name: e.target.value })}
-                    disabled={disabled}
-                    className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs disabled:bg-muted"
-                  />
-                </td>
-                <td className="px-2 py-1 w-24">
-                  <input
-                    type="number"
-                    value={r.target}
-                    onChange={(e) => update(idx, { target: e.target.value })}
-                    disabled={disabled}
-                    className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs tabular-nums text-right disabled:bg-muted"
-                  />
-                </td>
-                <td className="px-2 py-1 w-24">
-                  <input
-                    type="number"
-                    value={r.realization}
-                    onChange={(e) =>
-                      update(idx, { realization: e.target.value })
-                    }
-                    disabled={disabled}
-                    className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs tabular-nums text-right disabled:bg-muted"
-                  />
-                </td>
-                <td className="px-2 py-1 w-20">
-                  <input
-                    type="number"
-                    value={r.weight_pct}
-                    onChange={(e) =>
-                      update(idx, { weight_pct: e.target.value })
-                    }
-                    disabled={disabled}
-                    className="w-full h-7 px-1.5 rounded-md border border-border bg-background text-xs tabular-nums text-right disabled:bg-muted"
-                  />
-                </td>
-                <td className="px-2 py-1">
-                  <button
-                    type="button"
-                    onClick={() => remove(idx)}
-                    disabled={disabled}
-                    className="text-muted-foreground hover:text-destructive"
-                    aria-label="Hapus"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <button
-        type="button"
-        onClick={add}
-        disabled={disabled}
-        className="mt-2 inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-dashed border-border text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
-      >
-        <Plus size={12} />
-        Tambah deliverable
-      </button>
     </div>
   );
 }
@@ -2078,9 +1736,11 @@ function DeliverablesEditor({
 //  Shared primitives
 // ─────────────────────────────────────────────────────────────────────
 
+/** Satu kelompok pengaturan: tertutup menampilkan ringkasan, diketuk membuka
+ *  isinya. Tombol simpan baru muncul setelah ada yang diubah. */
 function SectionCard({
   title,
-  description,
+  summary,
   dirtyCount,
   pending,
   onSave,
@@ -2088,166 +1748,40 @@ function SectionCard({
   children,
 }: {
   title: string;
-  description?: string;
+  summary: string;
   dirtyCount: number;
   pending: boolean;
   onSave: () => void;
   onReset: () => void;
   children: React.ReactNode;
 }) {
-  // Judul satu baris; penjelasan teknis cukup lewat tooltip. Tombol simpan
-  // baru muncul setelah ada yang diubah.
   return (
-    <section className="rounded-xl border border-border bg-card">
-      <header className="flex items-center justify-between gap-3 px-3 min-h-11 border-b border-border">
-        <h2 className="font-semibold text-foreground text-sm" title={description}>
-          {title}
-        </h2>
+    <Fold title={title} hint={dirtyCount > 0 ? "belum disimpan" : summary}>
+      <div className="space-y-3">
+        {children}
         {dirtyCount > 0 && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={onReset}
               disabled={pending}
-              className="inline-flex items-center gap-1 h-9 px-2 rounded-md text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
+              className="inline-flex h-11 cursor-pointer items-center gap-1 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50"
             >
-              <RotateCcw size={12} />
+              <RotateCcw size={14} />
               Batal
             </button>
             <button
               type="button"
               onClick={onSave}
               disabled={pending}
-              className="inline-flex items-center gap-1 h-9 px-3 rounded-md bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+              className="inline-flex h-11 cursor-pointer items-center gap-1 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >
-              <Save size={12} />
+              <Save size={14} />
               {pending ? "Menyimpan…" : "Simpan"}
             </button>
           </div>
         )}
-      </header>
-      <div className="overflow-x-auto">{children}</div>
-    </section>
-  );
-}
-
-function Table({ children }: { children: React.ReactNode }) {
-  return <table className="w-full text-sm">{children}</table>;
-}
-
-function Thead({ cols }: { cols: string[] }) {
-  return (
-    <thead>
-      <tr className="border-b border-border bg-muted/30">
-        {cols.map((c, i) => (
-          <th
-            key={c}
-            className={
-              "text-[10px] uppercase tracking-wider font-semibold text-muted-foreground py-1.5 px-2 " +
-              (i === 0 ? "text-left" : "text-right")
-            }
-          >
-            {c}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  );
-}
-
-function GroupHeader({
-  name,
-  count,
-  colspan,
-}: {
-  name: string;
-  count: number;
-  colspan: number;
-}) {
-  return (
-    <tr className="bg-muted/40" data-group-row>
-      <td
-        colSpan={colspan}
-        className="px-2 py-1 text-[10px] uppercase tracking-wider font-bold text-muted-foreground"
-      >
-        {name}{" "}
-        <span className="font-normal text-muted-foreground/70">· {count}</span>
-      </td>
-    </tr>
-  );
-}
-
-/** Render rows grouped by business unit. `renderRow` returns the
- *  `<tr>` for a single row; `colspan` matches table columns count. */
-function GroupedRows({
-  rows,
-  colspan,
-  renderRow,
-}: {
-  rows: EmployeeRow[];
-  colspan: number;
-  renderRow: (row: EmployeeRow) => React.ReactNode;
-}) {
-  const groups = useMemo(() => groupByBusinessUnit(rows), [rows]);
-  return (
-    <>
-      {groups.map((g) => (
-        <React.Fragment key={g.name}>
-          <GroupHeader name={g.name} count={g.rows.length} colspan={colspan} />
-          {g.rows.map((r) => renderRow(r))}
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
-
-function RowShell({
-  locked,
-  children,
-}: {
-  locked: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <tr
-      className={
-        "border-b border-border/50 last:border-b-0 " +
-        (locked ? "opacity-60" : "")
-      }
-    >
-      {children}
-    </tr>
-  );
-}
-
-function NameCell({ row }: { row: EmployeeRow }) {
-  const settingsFinalized = row.settings?.is_finalized;
-  const payslipFinalized = row.payslip?.status === "finalized";
-  return (
-    <td className="px-2 py-1.5 text-left">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <span className="text-xs font-medium text-foreground truncate">
-          {row.fullName}
-        </span>
-        {!row.settings && (
-          <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-100 px-1 py-0.5 rounded">
-            no settings
-          </span>
-        )}
-        {settingsFinalized && (
-          <span
-            className="text-muted-foreground"
-            title="Settings sudah finalized"
-          >
-            <Lock size={10} />
-          </span>
-        )}
-        {payslipFinalized && (
-          <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-1 py-0.5 rounded">
-            locked
-          </span>
-        )}
       </div>
-    </td>
+    </Fold>
   );
 }
