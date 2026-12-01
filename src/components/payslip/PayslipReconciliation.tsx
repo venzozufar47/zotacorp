@@ -35,6 +35,7 @@ export function PayslipReconciliation({ payslip: p, settings }: Props) {
   const base = Number(p.base_salary);
   const prorated = Number(p.prorated_salary);
   const ot = Number(p.overtime_pay);
+  const bonusDay = Number(p.bonus_day_pay ?? 0);
   const late = Number(p.late_penalty);
   const deliv = Number(p.deliverables_pay);
   const extra = Number(p.extra_work_pay);
@@ -56,6 +57,8 @@ export function PayslipReconciliation({ payslip: p, settings }: Props) {
         amount: prorated,
         sign: "",
       });
+    if (bonusDay > 0)
+      rows.push({ kind: "item", label: detail.earningBonusDay, amount: bonusDay, sign: "+" });
     if (ot > 0)
       rows.push({ kind: "item", label: detail.reconOvertime, amount: ot, sign: "+" });
     if (late > 0)
@@ -63,7 +66,7 @@ export function PayslipReconciliation({ payslip: p, settings }: Props) {
     rows.push({
       kind: "subtotal",
       label: detail.reconAttendanceBucket,
-      amount: prorated + ot - late,
+      amount: prorated + bonusDay + ot - late,
     });
   } else if (basis === "deliverables") {
     rows.push({
@@ -75,12 +78,14 @@ export function PayslipReconciliation({ payslip: p, settings }: Props) {
     // both — weighted
     const attW = Math.max(0, Number(settings?.attendance_weight_pct ?? 50)) / 100;
     const delW = Math.max(0, Number(settings?.deliverables_weight_pct ?? 50)) / 100;
-    const attBucket = prorated + ot - late;
+    const attBucket = prorated + bonusDay + ot - late;
     const delBucket = deliv;
     const weightedAtt = Math.round(attBucket * attW);
     const weightedDel = Math.round(delBucket * delW);
     if (prorated > 0)
       rows.push({ kind: "item", label: detail.reconProrata, amount: prorated, sign: "" });
+    if (bonusDay > 0)
+      rows.push({ kind: "item", label: detail.earningBonusDay, amount: bonusDay, sign: "+" });
     if (ot > 0)
       rows.push({ kind: "item", label: detail.reconOvertime, amount: ot, sign: "+" });
     if (late > 0)

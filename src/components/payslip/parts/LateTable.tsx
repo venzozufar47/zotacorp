@@ -15,9 +15,9 @@ interface Props {
 }
 
 /**
- * Per-day late penalty table rendered when the karyawan expands the
- * Telat row in the Deductions card. Red-tinted to match the design.
- * Shows excused / capped status on individual rows.
+ * Per-day late penalty list rendered when the karyawan expands the
+ * Telat row in the Deductions card. One line per day; excused reason sits
+ * underneath, a capped penalty shows the original amount struck through.
  */
 export function LateTable({ rows, graceMin, penaltyMode, dailyCap }: Props) {
   const { lang, t } = useTranslation();
@@ -31,90 +31,62 @@ export function LateTable({ rows, graceMin, penaltyMode, dailyCap }: Props) {
     );
   }
 
+  const anyCapped = rows.some((r) => r.penalty_pre_cap != null && r.penalty_pre_cap > r.penalty);
+
   return (
     <div
-      className="rounded-xl px-3 py-2"
+      className="rounded-xl px-3 py-1.5 text-[12px] tabular-nums"
       style={{ background: "#fdf6f5", border: "1px solid #f6c5bf" }}
     >
-      <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 gap-y-1.5 text-[12px] tabular-nums">
-        <HeaderCell>{detail.colDate}</HeaderCell>
-        <HeaderCell align="right">{detail.colLate}</HeaderCell>
-        <HeaderCell align="right">{detail.colAfterGrace}</HeaderCell>
-        <HeaderCell align="right">{detail.colPenalty}</HeaderCell>
-        {rows.map((r) => {
-          const capped = r.penalty_pre_cap != null && r.penalty_pre_cap > r.penalty;
-          return (
-            <Row key={r.date}>
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span>{formatDateShort(r.date, lang)}</span>
-                  {r.excused && (
-                    <span
-                      className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold uppercase tracking-wider"
-                      style={{ background: "#eef7f9", color: "#0c5d6c", border: "1px solid #b5dde6" }}
-                    >
-                      {detail.lateExcused}
-                    </span>
-                  )}
-                  {capped && (
-                    <span
-                      className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold uppercase tracking-wider"
-                      style={{ background: "#fff4e0", color: "#8a5a00", border: "1px solid #f3d699" }}
-                      title={`Aslinya ${formatIDR(r.penalty_pre_cap!)}`}
-                    >
-                      {detail.lateCapped}
-                    </span>
-                  )}
-                </div>
-                {r.excused && r.excuse_note && (
-                  <span className="text-[10px] italic text-muted-foreground break-words leading-snug">
-                    “{r.excuse_note}”
+      {rows.map((r) => {
+        const capped = r.penalty_pre_cap != null && r.penalty_pre_cap > r.penalty;
+        // Menit setelah toleransi hanya ditulis bila berbeda dari menit telat.
+        const afterGrace =
+          !r.excused && r.after_grace_minutes !== r.raw_minutes
+            ? ` (${formatMins(r.after_grace_minutes, "j", "m")})`
+            : "";
+        return (
+          <div key={r.date} className="py-0.5">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1">{formatDateShort(r.date, lang)}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {formatMins(r.raw_minutes, "j", "m")}
+                {afterGrace}
+              </span>
+              <span className="min-w-24 shrink-0 text-right">
+                {capped && (
+                  <span className="mr-1 text-[10px] text-muted-foreground line-through">
+                    {formatIDR(r.penalty_pre_cap!)}
                   </span>
                 )}
-              </div>
-              <span className="text-right text-muted-foreground">
-                {formatMins(r.raw_minutes, "j", "m")}
+                <span
+                  className="font-semibold"
+                  style={{ color: "#a8261d", fontFamily: "var(--font-mono, ui-monospace)" }}
+                >
+                  {r.penalty > 0 ? `− ${formatIDR(r.penalty)}` : "—"}
+                </span>
               </span>
-              <span className="text-right text-muted-foreground">
-                {r.excused ? "—" : formatMins(r.after_grace_minutes, "j", "m")}
-              </span>
-              <span
-                className="text-right font-semibold"
-                style={{ color: "#a8261d", fontFamily: "var(--font-mono, ui-monospace)" }}
-              >
-                {r.penalty > 0 ? `− ${formatIDR(r.penalty)}` : "—"}
-              </span>
-            </Row>
-          );
-        })}
-      </div>
+            </div>
+            {r.excused && (
+              <p className="break-words text-[10px] italic leading-snug text-muted-foreground">
+                {detail.lateExcused}
+                {r.excuse_note ? `: ${r.excuse_note}` : ""}
+              </p>
+            )}
+          </div>
+        );
+      })}
       <div
-        className="mt-2 pt-2 text-[10.5px] leading-snug"
+        className="mt-1 pt-1 text-[10.5px] leading-snug"
         style={{ color: "#6b3a35", borderTop: "1px dashed #f6c5bf" }}
       >
-        {graceMin > 0 && (
-          <p>{detail.graceExplainer.replace("{min}", String(graceMin))}</p>
-        )}
+        {graceMin > 0 && <p>{detail.graceExplainer.replace("{min}", String(graceMin))}</p>}
         {penaltyMode === "per_day" && <p>{detail.perDayExplainer}</p>}
         {dailyCap != null && dailyCap > 0 && (
           <p>{detail.capExplainer.replace("{cap}", formatIDR(dailyCap))}</p>
         )}
+        {anyCapped && <p>Angka dicoret adalah denda sebelum dibatasi.</p>}
       </div>
     </div>
   );
-}
-
-function HeaderCell({ children, align = "left" }: { children: React.ReactNode; align?: "left" | "right" }) {
-  return (
-    <div
-      className="text-[10px] uppercase tracking-[0.1em] font-semibold pb-1"
-      style={{ color: "#a8261d", textAlign: align, borderBottom: "1px dashed #f6c5bf" }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Row({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
 }

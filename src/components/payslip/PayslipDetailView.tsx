@@ -83,7 +83,9 @@ export function PayslipDetailView({
   // EarningsCard / DeductionsCard logic so the numbers always match.
   const gross =
     (basis === "presence" || basis === "both" || basis === "daily"
-      ? Number(active.prorated_salary) + Number(active.overtime_pay)
+      ? Number(active.prorated_salary) +
+        Number(active.bonus_day_pay ?? 0) +
+        Number(active.overtime_pay)
       : 0) +
     (basis === "deliverables" || basis === "both"
       ? Number(active.deliverables_pay)

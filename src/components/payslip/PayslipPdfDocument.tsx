@@ -242,6 +242,15 @@ function buildPdfEarnings(
         sign: "+",
       });
     }
+    const bonusDayPay = Number(p.bonus_day_pay ?? 0);
+    if (bonusDayPay > 0) {
+      const days = breakdown?.bonus_days?.length ?? 0;
+      lines.push({
+        label: `Hari bonus per jam${days ? ` (${days} hari)` : ""}`,
+        amount: bonusDayPay,
+        sign: "+",
+      });
+    }
     const extraDayOt = breakdown?.extra_day_overtime;
     const dailyOt = ot - (extraDayOt?.pay ?? 0);
     if (dailyOt > 0) {

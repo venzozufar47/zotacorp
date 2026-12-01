@@ -83,7 +83,7 @@ export function PayslipDeductionsCard({ payslip: p, settings }: Props) {
   const rows = buildDeductions(p, basis, breakdown, detail);
   const total = rows.reduce((a, r) => a + r.amount, 0);
 
-  const [openLate, setOpenLate] = useState(true);
+  const [openLate, setOpenLate] = useState(false);
 
   // No deductions → hide the card entirely so the page doesn't show
   // an empty "Potongan" header.

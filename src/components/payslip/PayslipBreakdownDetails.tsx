@@ -1,13 +1,13 @@
 "use client";
 
-import { Clock, AlertTriangle, ShoppingBag, Sparkles, Cake } from "lucide-react";
+import { Clock, AlertTriangle, ShoppingBag, Sparkles, Cake, ChevronDown } from "lucide-react";
 import type { PayslipBreakdown } from "@/lib/supabase/types";
 import { formatRp as formatIDR } from "@/lib/cashflow/format";
 import { useTranslation } from "@/lib/i18n/LanguageProvider";
 
 interface Props {
   breakdown: PayslipBreakdown;
-  /** Aggregate totals shown in the footer so employee can verify. */
+  /** Aggregate totals shown on each section row so the math can be verified. */
   totalOvertimePay: number;
   totalLatePenalty: number;
   /** Aggregate extra-work pay; rendered only when the breakdown
@@ -40,10 +40,8 @@ function formatDate(iso: string, locale: string): string {
 }
 
 /**
- * Per-day transparency view for a finalized payslip. Shows every overtime
- * day (date / duration / pay) and every late day (date / raw late / after
- * grace / penalty / excused badge). Footer totals match the aggregate
- * stored on the payslip row so employees can verify the math.
+ * Rincian harian slip. Tiap bagian satu baris (judul, jumlah hari, total);
+ * diketuk membuka rincian per tanggal, satu baris per hari.
  */
 export function PayslipBreakdownDetails({
   breakdown,
@@ -57,319 +55,241 @@ export function PayslipBreakdownDetails({
   const bt = t.payslipBreakdown;
   const hShort = t.units.hourShort;
   const mShort = t.units.minuteShort;
+  const duration = (mins: number) => formatMinutes(mins, hShort, mShort);
 
+  const overtimeDays = breakdown.overtime_days;
   const extraDayOt = breakdown.extra_day_overtime;
-  const hasOvertime =
-    breakdown.overtime_days.length > 0 || (extraDayOt?.pay ?? 0) > 0;
-  const hasLate = breakdown.late_days.length > 0;
+  const extraDayPay = extraDayOt?.pay ?? 0;
+  const hasOvertime = overtimeDays.length > 0 || extraDayPay > 0;
+  // Mode tetap per hari: durasi tidak menentukan bayaran, jadi tidak ditampilkan.
+  const showDuration = breakdown.overtime_mode !== "fixed_per_day";
+  const totalOtMin = overtimeDays.reduce((a, r) => a + r.minutes, 0);
 
-  const totalOtMin = breakdown.overtime_days.reduce((a, r) => a + r.minutes, 0);
-  const totalLateRaw = breakdown.late_days.reduce((a, r) => a + r.raw_minutes, 0);
-  const totalAfterGrace = breakdown.late_days.reduce(
-    (a, r) => a + r.after_grace_minutes,
-    0
-  );
+  const bonusDays = breakdown.bonus_days ?? [];
+  const bonusHours = Math.round(bonusDays.reduce((a, r) => a + r.hours, 0) * 100) / 100;
+  const extraWorkDays = breakdown.extra_work_days ?? [];
+
+  const lateDays = breakdown.late_days;
+  const totalLateRaw = lateDays.reduce((a, r) => a + r.raw_minutes, 0);
+  const cap = breakdown.late_penalty_daily_cap ?? 0;
 
   return (
-    <div className="space-y-4">
-      {/* Overtime section */}
-      <section className="rounded-2xl border-2 border-foreground bg-muted p-4 space-y-2">
-        <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-wider text-foreground">
-          <Clock size={14} />
-          {bt.overtimeTitle}
-        </h4>
-        {!hasOvertime ? (
-          <p className="text-xs text-muted-foreground italic">{bt.noOvertime}</p>
-        ) : breakdown.overtime_mode === "fixed_per_day" ? (
-          // Fixed-per-day: durasi tidak relevan — admin sudah set rate
-          // tetap per hari OT terlepas dari berapa menit. Cukup tampil
-          // tanggal + bayaran supaya UI tidak misleading.
-          <div className="text-xs">
-            <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 items-center">
-              <span className="font-medium text-muted-foreground">{bt.colDate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colPay}</span>
-              {breakdown.overtime_days.map((row) => (
-                <Fragment2 key={row.date}>
-                  <span>{formatDate(row.date, lang)}</span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(row.pay)}
-                  </span>
-                </Fragment2>
-              ))}
-              {extraDayOt && extraDayOt.pay > 0 && (
-                <Fragment2>
-                  <span>Lembur hari ekstra ({extraDayOt.days} hari)</span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(extraDayOt.pay)}
-                  </span>
-                </Fragment2>
-              )}
-              <span className="pt-1 border-t border-border text-muted-foreground font-medium">
-                {bt.totals} ({breakdown.overtime_days.length} hari)
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-semibold text-quaternary font-bold">
-                + {formatIDR(totalOvertimePay)}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="text-xs">
-            <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 items-center">
-              <span className="font-medium text-muted-foreground">{bt.colDate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colDuration}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colPay}</span>
-              {breakdown.overtime_days.map((row) => (
-                <Fragment3 key={row.date}>
-                  <span>{formatDate(row.date, lang)}</span>
-                  <span className="text-right tabular-nums">{formatMinutes(row.minutes, hShort, mShort)}</span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(row.pay)}
-                  </span>
-                </Fragment3>
-              ))}
-              {extraDayOt && extraDayOt.pay > 0 && (
-                <Fragment3>
-                  <span>Lembur hari ekstra ({extraDayOt.days} hari)</span>
-                  <span className="text-right tabular-nums text-muted-foreground">—</span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(extraDayOt.pay)}
-                  </span>
-                </Fragment3>
-              )}
-              <span className="pt-1 border-t border-border text-muted-foreground font-medium">
-                {bt.totals}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-medium">
-                {formatMinutes(totalOtMin, hShort, mShort)}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-semibold text-quaternary font-bold">
-                + {formatIDR(totalOvertimePay)}
-              </span>
-            </div>
-          </div>
+    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+      <Section
+        icon={<Clock size={14} />}
+        title={bt.overtimeTitle}
+        meta={
+          hasOvertime
+            ? `${overtimeDays.length} hari${showDuration && totalOtMin > 0 ? ` · ${duration(totalOtMin)}` : ""}`
+            : undefined
+        }
+        total={hasOvertime ? `+ ${formatIDR(totalOvertimePay)}` : "–"}
+        tone="plus"
+        empty={!hasOvertime}
+      >
+        {overtimeDays.map((row) => (
+          <Row
+            key={row.date}
+            label={formatDate(row.date, lang)}
+            middle={showDuration ? duration(row.minutes) : undefined}
+            amount={`+ ${formatIDR(row.pay)}`}
+            tone="plus"
+          />
+        ))}
+        {extraDayOt && extraDayPay > 0 && (
+          <Row
+            label={`Lembur hari ekstra (${extraDayOt.days} hari)`}
+            amount={`+ ${formatIDR(extraDayPay)}`}
+            tone="plus"
+          />
         )}
-      </section>
+      </Section>
 
-      {/* Bonus-day section — hari "bonus" yang dibayar per jam (tiered).
-          Tampil hanya kalau ada bonus_days di breakdown. */}
-      {breakdown.bonus_days && breakdown.bonus_days.length > 0 && (
-        <section className="rounded-2xl border-2 border-foreground bg-muted p-4 space-y-2">
-          <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-wider text-foreground">
-            <Sparkles size={14} />
-            {bt.bonusDayTitle}
-          </h4>
-          <div className="text-xs">
-            <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 items-center">
-              <span className="font-medium text-muted-foreground">{bt.colDate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colHours}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colPay}</span>
-              {breakdown.bonus_days.map((row) => (
-                <Fragment3 key={row.date}>
-                  <span>{formatDate(row.date, lang)}</span>
-                  <span className="text-right tabular-nums">
-                    {row.hours} {hShort}
-                  </span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(row.pay)}
-                  </span>
-                </Fragment3>
-              ))}
-              <span className="pt-1 border-t border-border text-muted-foreground font-medium">
-                {bt.totals} ({breakdown.bonus_days.length} hari)
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-medium">
-                {Math.round(
-                  breakdown.bonus_days.reduce((a, r) => a + r.hours, 0) * 100
-                ) / 100}{" "}
-                {hShort}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-semibold text-quaternary font-bold">
-                + {formatIDR(breakdown.bonus_days.reduce((a, r) => a + r.pay, 0))}
-              </span>
-            </div>
-          </div>
-        </section>
+      {bonusDays.length > 0 && (
+        <Section
+          icon={<Sparkles size={14} />}
+          title={bt.bonusDayTitle}
+          meta={`${bonusDays.length} hari · ${bonusHours} ${hShort}`}
+          total={`+ ${formatIDR(bonusDays.reduce((a, r) => a + r.pay, 0))}`}
+          tone="plus"
+        >
+          {bonusDays.map((row) => (
+            <Row
+              key={row.date}
+              label={formatDate(row.date, lang)}
+              middle={`${row.hours} ${hShort}`}
+              amount={`+ ${formatIDR(row.pay)}`}
+              tone="plus"
+            />
+          ))}
+        </Section>
       )}
 
-      {/* Extra-work section — only rendered when the payslip earned any
-          extra-work pay this month. Same row format as overtime but with
-          the kind label instead of duration. */}
-      {breakdown.extra_work_days && breakdown.extra_work_days.length > 0 && (
-        <section className="rounded-2xl border-2 border-foreground bg-muted p-4 space-y-2">
-          <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-wider text-foreground">
-            <ShoppingBag size={14} />
-            {bt.extraWorkTitle}
-          </h4>
-          <div className="text-xs">
-            <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 items-center">
-              <span className="font-medium text-muted-foreground">{bt.colDate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colKind}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colPay}</span>
-              {breakdown.extra_work_days.map((row, idx) => (
-                <Fragment3 key={`${row.date}-${idx}`}>
-                  <span>{formatDate(row.date, lang)}</span>
-                  <span className="text-right capitalize">
-                    {bt.kindLabels[row.kind as keyof typeof bt.kindLabels] ?? row.kind}
-                  </span>
-                  <span className="text-right tabular-nums text-quaternary font-bold">
-                    + {formatIDR(row.pay)}
-                  </span>
-                </Fragment3>
-              ))}
-              <span className="pt-1 border-t border-border text-muted-foreground font-medium">
-                {bt.totals}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-medium">
-                {breakdown.extra_work_days.length}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-semibold text-quaternary font-bold">
-                + {formatIDR(totalExtraWorkPay)}
-              </span>
-            </div>
-          </div>
-        </section>
+      {extraWorkDays.length > 0 && (
+        <Section
+          icon={<ShoppingBag size={14} />}
+          title={bt.extraWorkTitle}
+          meta={`${extraWorkDays.length} entri`}
+          total={`+ ${formatIDR(totalExtraWorkPay)}`}
+          tone="plus"
+        >
+          {extraWorkDays.map((row, idx) => (
+            <Row
+              key={`${row.date}-${idx}`}
+              label={formatDate(row.date, lang)}
+              middle={bt.kindLabels[row.kind as keyof typeof bt.kindLabels] ?? row.kind}
+              amount={`+ ${formatIDR(row.pay)}`}
+              tone="plus"
+            />
+          ))}
+        </Section>
       )}
 
-      {/* Cake-bonus section — only for the 3 cake roles (Tasya / Intan /
-          Zahra). Single line: the auto-computed amount + a note explaining
-          the derivation (diameter buckets, omset×8%, or rekening koran). */}
       {cakeBonus > 0 && (
-        <section className="rounded-2xl border-2 border-foreground bg-muted p-4 space-y-2">
-          <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-wider text-foreground">
-            <Cake size={14} />
-            Bonus Cake
-          </h4>
-          <div className="text-xs grid grid-cols-[1fr_auto] gap-x-3 items-center">
-            <span className="text-muted-foreground">Bonus cake bulan ini</span>
-            <span className="text-right tabular-nums text-quaternary font-bold">
-              + {formatIDR(cakeBonus)}
-            </span>
-          </div>
-          {cakeBonusNote && (
-            <p className="text-[11px] text-muted-foreground leading-snug">
-              {cakeBonusNote}
+        <Section
+          icon={<Cake size={14} />}
+          title="Bonus cake"
+          total={`+ ${formatIDR(cakeBonus)}`}
+          tone="plus"
+          empty={!cakeBonusNote}
+        >
+          <p className="leading-snug text-muted-foreground">{cakeBonusNote}</p>
+        </Section>
+      )}
+
+      <Section
+        icon={<AlertTriangle size={14} />}
+        title={bt.lateTitle}
+        meta={
+          lateDays.length > 0 ? `${lateDays.length} hari · ${duration(totalLateRaw)}` : undefined
+        }
+        total={totalLatePenalty > 0 ? `- ${formatIDR(totalLatePenalty)}` : "–"}
+        tone="minus"
+        empty={lateDays.length === 0}
+      >
+        {lateDays.map((row) => {
+          const preCap =
+            row.penalty_pre_cap != null && row.penalty_pre_cap > row.penalty
+              ? row.penalty_pre_cap
+              : null;
+          // Menit setelah toleransi hanya ditulis bila berbeda dari menit telat.
+          const afterGrace =
+            !row.excused && row.after_grace_minutes !== row.raw_minutes
+              ? ` (${duration(row.after_grace_minutes)})`
+              : "";
+          return (
+            <Row
+              key={row.date}
+              label={formatDate(row.date, lang)}
+              note={
+                row.excused
+                  ? `${bt.excused}${row.excuse_note ? `: ${row.excuse_note}` : ""}`
+                  : undefined
+              }
+              middle={duration(row.raw_minutes) + afterGrace}
+              struck={preCap != null ? formatIDR(preCap) : undefined}
+              amount={row.penalty > 0 ? `- ${formatIDR(row.penalty)}` : "–"}
+              tone="minus"
+            />
+          );
+        })}
+        <div className="space-y-0.5 pt-1.5 text-[11px] leading-snug text-muted-foreground">
+          {breakdown.grace_period_min > 0 && (
+            <p>{bt.graceExplainer.replace("{min}", String(breakdown.grace_period_min))}</p>
+          )}
+          {breakdown.late_penalty_mode === "per_day" && <p>{bt.perDayExplainer}</p>}
+          {totalLatePenalty > 0 && breakdown.late_penalty_mode !== "none" && cap > 0 && (
+            <p>
+              Maksimal {formatIDR(cap)} per hari (gaji 1 hari). Angka dicoret adalah denda sebelum
+              dibatasi.
             </p>
           )}
-        </section>
-      )}
-
-      {/* Late section */}
-      <section className="rounded-2xl border-2 border-foreground bg-muted p-4 space-y-2">
-        <h4 className="flex items-center gap-2 font-display text-[0.6875rem] font-bold uppercase tracking-wider text-foreground">
-          <AlertTriangle size={14} />
-          {bt.lateTitle}
-        </h4>
-        {!hasLate ? (
-          <p className="text-xs text-muted-foreground italic">{bt.noLate}</p>
-        ) : (
-          <div className="text-xs space-y-2">
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 gap-y-1 items-center">
-              <span className="font-medium text-muted-foreground">{bt.colDate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colLate}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colAfterGrace}</span>
-              <span className="font-medium text-muted-foreground text-right">{bt.colPenalty}</span>
-              {breakdown.late_days.map((row) => {
-                const wasCapped =
-                  row.penalty_pre_cap != null && row.penalty_pre_cap > row.penalty;
-                return (
-                  <Fragment3 key={row.date}>
-                    <span className="flex flex-col gap-0.5 min-w-0">
-                      <span className="flex items-center gap-1.5 flex-wrap">
-                        {formatDate(row.date, lang)}
-                        {row.excused && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground border-2 border-foreground font-display font-bold uppercase tracking-wider">
-                            {bt.excused}
-                          </span>
-                        )}
-                        {wasCapped && (
-                        <span
-                          className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-display font-bold uppercase tracking-wider"
-                          title={`Aslinya ${formatIDR(row.penalty_pre_cap!)}, dipotong ke maksimal gaji 1 hari (${formatIDR(breakdown.late_penalty_daily_cap ?? 0)})`}
-                        >
-                          dicap
-                        </span>
-                      )}
-                      </span>
-                      {row.excused && row.excuse_note && (
-                        <span className="text-[10px] text-muted-foreground italic break-words leading-snug pl-0.5">
-                          “{row.excuse_note}”
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-right tabular-nums">{formatMinutes(row.raw_minutes, hShort, mShort)}</span>
-                    <span className="text-right tabular-nums text-muted-foreground">
-                      {row.excused ? "—" : formatMinutes(row.after_grace_minutes, hShort, mShort)}
-                    </span>
-                    <span className="text-right tabular-nums text-destructive font-bold">
-                      {row.penalty > 0 ? (
-                        <>
-                          {wasCapped && (
-                            <span className="block text-[10px] font-normal text-muted-foreground line-through">
-                              {formatIDR(row.penalty_pre_cap!)}
-                            </span>
-                          )}
-                          - {formatIDR(row.penalty)}
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </span>
-                  </Fragment3>
-                );
-              })}
-              <span className="pt-1 border-t border-border text-muted-foreground font-medium">
-                {bt.totals}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-medium">
-                {formatMinutes(totalLateRaw, hShort, mShort)}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-medium">
-                {formatMinutes(totalAfterGrace, hShort, mShort)}
-              </span>
-              <span className="pt-1 border-t border-border text-right tabular-nums font-semibold text-destructive font-bold">
-                - {formatIDR(totalLatePenalty)}
-              </span>
-            </div>
-            <div className="space-y-1 text-[11px] text-muted-foreground leading-snug">
-              {breakdown.grace_period_min > 0 && (
-                <p>
-                  {bt.graceExplainer.replace("{min}", String(breakdown.grace_period_min))}
-                </p>
-              )}
-              {breakdown.late_penalty_mode === "per_day" && <p>{bt.perDayExplainer}</p>}
-              {/* Cap disclaimer hanya tampil kalau ada penalty yang
-                 *  benar-benar diterapkan bulan ini (totalLatePenalty > 0).
-                 *  Karyawan tanpa formula denda (mode "none" / amount Rp 0)
-                 *  tidak perlu lihat info cap karena tidak relevan. */}
-              {totalLatePenalty > 0 &&
-                breakdown.late_penalty_mode !== "none" &&
-                breakdown.late_penalty_daily_cap != null &&
-                breakdown.late_penalty_daily_cap > 0 && (
-                  <p>
-                    Denda telat per hari maksimal{" "}
-                    <strong className="text-foreground">
-                      {formatIDR(breakdown.late_penalty_daily_cap)}
-                    </strong>{" "}
-                    (= gaji 1 hari).
-                  </p>
-                )}
-            </div>
-          </div>
-        )}
-      </section>
+        </div>
+      </Section>
     </div>
   );
 }
 
-/**
- * Three-child fragment helper. Using a real Fragment inside a CSS grid so
- * each row spans three columns cleanly without wrapper divs that would
- * break the grid layout.
- */
-function Fragment2({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+const TONE = { plus: "text-quaternary", minus: "text-destructive" } as const;
+
+function Section({
+  icon,
+  title,
+  meta,
+  total,
+  tone,
+  empty = false,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  meta?: string;
+  total: string;
+  tone: keyof typeof TONE;
+  /** Tidak ada rincian: baris tampil tanpa bisa dibuka. */
+  empty?: boolean;
+  children?: React.ReactNode;
+}) {
+  const row = (
+    <>
+      <span className="shrink-0 text-muted-foreground">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">{title}</span>
+        {meta && <span className="block text-xs text-muted-foreground">{meta}</span>}
+      </span>
+      <span className={`shrink-0 text-sm font-semibold tabular-nums ${TONE[tone]}`}>{total}</span>
+      <ChevronDown
+        size={14}
+        className={
+          "shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none group-open/bd:rotate-180 " +
+          (empty ? "invisible" : "")
+        }
+      />
+    </>
+  );
+  const rowClass = "flex min-h-11 items-center gap-2 px-3 py-1.5";
+  if (empty) return <div className={rowClass}>{row}</div>;
+  return (
+    <details className="group/bd">
+      <summary className={`${rowClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+        {row}
+      </summary>
+      <div className="bg-muted/40 px-3 py-1.5 text-xs">{children}</div>
+    </details>
+  );
 }
 
-function Fragment3({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+/** Satu hari satu baris: tanggal, keterangan, nominal. */
+function Row({
+  label,
+  note,
+  middle,
+  struck,
+  amount,
+  tone,
+}: {
+  label: string;
+  note?: string;
+  middle?: string;
+  struck?: string;
+  amount: string;
+  tone: keyof typeof TONE;
+}) {
+  return (
+    <div className="py-0.5 tabular-nums">
+      <div className="flex items-baseline gap-2">
+        <span className="min-w-0 flex-1">{label}</span>
+        {middle && <span className="shrink-0 text-muted-foreground">{middle}</span>}
+        <span className="w-32 shrink-0 text-right">
+          {struck && (
+            <span className="mr-1 text-[10px] text-muted-foreground line-through">{struck}</span>
+          )}
+          <span className={`font-semibold ${TONE[tone]}`}>{amount}</span>
+        </span>
+      </div>
+      {note && (
+        <p className="break-words text-[11px] italic leading-snug text-muted-foreground">{note}</p>
+      )}
+    </div>
+  );
 }
