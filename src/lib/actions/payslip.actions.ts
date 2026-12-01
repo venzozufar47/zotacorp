@@ -503,11 +503,9 @@ function calculateFromAttendance(
   }
 
   // ─── Bonus-day hourly pay (mode bonus_day_hourly) ──────────────────────
-  // Each bonus day is paid by ACTUAL hours worked, not as a full day, at a
-  // TIERED premium on every hour:
+  // Each bonus day (outside the employee's workdays) is paid by ACTUAL hours
+  // worked, not as a full day, at the rest-day overtime rate: 2× on every hour.
   //   hourly_rate = base / (expected × standard_hours)
-  //   1st hour    = 1.5 × hourly_rate
-  //   later hours = 2 × hourly_rate (incl. any hours beyond standard duration)
   // The whole bonus day sits in `bonus_day_pay`; there is no separate overtime
   // line for bonus days (the premium is already baked in).
   let bonusDayPay = 0;
@@ -533,11 +531,7 @@ function calculateFromAttendance(
         grossHours - (log.total_break_minutes ?? 0) / 60
       );
       if (hoursWorked <= 0) continue;
-      const firstHour = Math.min(hoursWorked, 1);
-      const laterHours = Math.max(hoursWorked - 1, 0);
-      const pay = Math.round(
-        firstHour * hourlyRate * 1.5 + laterHours * hourlyRate * 2
-      );
+      const pay = Math.round(hoursWorked * hourlyRate * 2);
       bonusDayPay += pay;
       bonusDays.push({
         date: log.date,
@@ -869,7 +863,8 @@ function computeInputsSignature(inputs: CalcInputs): string {
       onh: s.ot_next_hour_rate,
       ofd: s.ot_fixed_daily_rate,
       swh: s.standard_working_hours,
-      bdh: s.bonus_day_hourly,
+      // 2 = versi tarif hari libur (2× semua jam), agar slip lama dihitung ulang.
+      bdh: s.bonus_day_hourly ? 2 : s.bonus_day_hourly,
       lpm: s.late_penalty_mode,
       lpa: s.late_penalty_amount,
       lpi: s.late_penalty_interval_min,
