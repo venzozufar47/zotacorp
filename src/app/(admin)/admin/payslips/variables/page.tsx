@@ -285,6 +285,7 @@ export default async function PayslipVariablesPage({
         }
         payments={
           <PayslipPaymentsTable
+            key="payments"
             rows={paymentRows}
             month={month}
             year={year}
