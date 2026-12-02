@@ -6,6 +6,8 @@ import {
   listInputableMembers,
 } from "@/lib/actions/leave-requests.actions";
 import { LeaveApproverPanel } from "@/components/leave/LeaveParts";
+import { LateProofApprovals } from "@/components/leave/LateProofApprovals";
+import { getLateProofQueue } from "@/lib/actions/late-proof-queue.actions";
 import { LEAVE_KIND_LABEL, serverNowMs } from "@/lib/leave/constants";
 import { formatLeaveRange } from "@/lib/leave/dates";
 
@@ -22,12 +24,13 @@ const STATUS_LABEL: Record<string, string> = {
  * hari, dibaca kapan mau dan tidak didorong per-pengajuan.
  */
 export async function AdminLeaveSection() {
-  const [res, queue, decisions, colleagues, inputMembers] = await Promise.all([
+  const [res, queue, decisions, colleagues, inputMembers, lateProofs] = await Promise.all([
     getLeaveRequestsSummary(14),
     getLeaveApprovalQueue(),
     getRecentLeaveDecisions(),
     listHaengbocakeColleagues(),
     listInputableMembers(),
+    getLateProofQueue(),
   ]);
   const rows = res.ok ? res.data ?? [] : [];
   const hasReports = inputMembers.length > 0;
@@ -42,6 +45,7 @@ export async function AdminLeaveSection() {
               Izin dari orang yang atasannya kamu.
             </p>
           </div>
+          <LateProofApprovals items={lateProofs} />
           <LeaveApproverPanel
             queue={queue}
             recentDecisions={decisions}

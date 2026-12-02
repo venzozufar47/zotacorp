@@ -898,24 +898,46 @@ export async function getMyAttendanceDotGrid(days = 30): Promise<
 }
 
 // ---------------------------------------------------------------------------
-// Admin: Review late proof (accept/reject)
+// Atasan: Review late proof (accept/reject)
 // ---------------------------------------------------------------------------
 
+/**
+ * Bukti telat diputuskan atasan langsung pemilik absen (`team_members`), tanpa
+ * pengecualian peran: admin hanya bisa memutuskan bawahan langsungnya sendiri.
+ * Penulisan memakai service role karena atasan non-admin tidak punya hak tulis
+ * ke absen orang lain; hak dicek di sini.
+ */
 export async function reviewLateProof(
   logId: string,
   decision: "approved" | "rejected",
   adminNote?: string
 ) {
-  const role = await getCurrentRole();
-  if (role !== "admin") return { error: "Forbidden" };
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
 
   if (decision === "rejected" && !adminNote?.trim()) {
     return { error: "A rejection reason is required." };
   }
 
-  const supabase = await createClient();
+  const writer = createAdminClient();
+  const { data: log } = await writer
+    .from("attendance_logs")
+    .select("id, user_id, late_proof_status")
+    .eq("id", logId)
+    .maybeSingle();
+  if (!log) return { error: "Absen tidak ditemukan." };
 
-  const { error } = await supabase
+  const { data: links } = await writer
+    .from("team_members")
+    .select("leader_id")
+    .eq("member_id", log.user_id);
+  const leaderIds = ((links ?? []) as { leader_id: string }[]).map((l) => l.leader_id);
+  if (!leaderIds.includes(user.id)) {
+    return { error: "Hanya atasan langsung karyawan ini yang bisa memutuskan bukti telatnya." };
+  }
+
+  // CAS: dua atasan tidak boleh saling menimpa.
+  const { data: done, error } = await writer
     .from("attendance_logs")
     .update({
       late_proof_status: decision,
@@ -923,9 +945,12 @@ export async function reviewLateProof(
       ...(decision === "approved" ? { status: "late_excused" as const } : {}),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", logId);
+    .eq("id", logId)
+    .eq("late_proof_status", "pending")
+    .select("id");
 
   if (error) return { error: error.message };
+  if (!done || done.length === 0) return { error: "Sudah diputuskan sebelumnya." };
 
   // Tanpa revalidatePath, sama alasannya dengan reviewOvertimeRequest: pemanggil memuat ulang sendiri.
   return {};

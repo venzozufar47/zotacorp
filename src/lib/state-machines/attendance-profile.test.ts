@@ -286,3 +286,48 @@ test("route profil: admin tetap bisa mengubah jadwal & gaji karyawan; karyawan t
   const forbidden = await profileRoute(db, OTHER).POST(post({ targetId: EMP, nickname: "x" }));
   assert.equal(forbidden.status, 403);
 });
+
+// ─── Bukti telat: hanya atasan langsung yang memutuskan ───────────────────────
+
+const proofLog = (over: Record<string, unknown> = {}) => ({
+  id: "p1", user_id: "member-1", date: "2026-11-02", status: "late", late_minutes: 270,
+  late_proof_status: "pending", late_proof_url: "member-1/2026-11-02/proof.jpg", ...over,
+});
+
+test("bukti telat: atasan langsung menerima, log menjadi dimaafkan", async () => {
+  const db = createFakeDb({
+    attendance_logs: [proofLog()],
+    team_members: [{ leader_id: EMP, member_id: "member-1" }],
+  });
+  const res = await attendanceActions(db, [], []).reviewLateProof("p1", "approved");
+  assert.equal(res.error, undefined);
+  assert.equal(db.tables.attendance_logs[0].status, "late_excused");
+  assert.equal(db.tables.attendance_logs[0].late_proof_status, "approved");
+});
+
+test("bukti telat: yang bukan atasan langsung ditolak, termasuk admin", async () => {
+  const db = createFakeDb({
+    attendance_logs: [proofLog()],
+    team_members: [{ leader_id: "orang-lain", member_id: "member-1" }],
+  });
+  const res = await attendanceActions(db, [], []).reviewLateProof("p1", "approved");
+  assert.match(res.error ?? "", /atasan langsung/);
+  assert.equal(db.tables.attendance_logs[0].status, "late");
+  assert.equal(db.tables.attendance_logs[0].late_proof_status, "pending");
+});
+
+test("bukti telat: penolakan wajib beralasan, dan keputusan kedua tidak menimpa yang pertama", async () => {
+  const db = createFakeDb({
+    attendance_logs: [proofLog()],
+    team_members: [{ leader_id: EMP, member_id: "member-1" }],
+  });
+  const actions = attendanceActions(db, [], []);
+  assert.match((await actions.reviewLateProof("p1", "rejected")).error ?? "", /reason/i);
+  // Atasan lain memutuskan tepat setelah pembacaan pertama.
+  db.onRead("attendance_logs", () => {
+    Object.assign(db.tables.attendance_logs[0], { late_proof_status: "approved", status: "late_excused" });
+  });
+  const res = await actions.reviewLateProof("p1", "rejected", "tidak cocok");
+  assert.match(res.error ?? "", /Sudah diputuskan/);
+  assert.equal(db.tables.attendance_logs[0].late_proof_status, "approved");
+});

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentRole } from "@/lib/supabase/cached";
+import { listMyReportIds } from "@/lib/actions/late-proof-queue.actions";
 import { getPendingRegistrations } from "@/lib/actions/pending-registrations.actions";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { SELFIE_OVERRIDE_INBOX_DAYS } from "@/lib/attendance/selfie-gate-db";
@@ -82,7 +83,8 @@ export type SubscriptionDetail = {
  * pagination/month. Used for the "Konfirmasi" bell in admin nav.
  *
  * Two source-of-truth statuses:
- *   - late_proof_status = 'pending' (with a proof url uploaded)
+ *   - late_proof_status = 'pending' (with a proof url uploaded), hanya milik
+ *     bawahan langsung admin
  *   - overtime_requests.status = 'pending' (same table the approve/reject
  *     action and the employee drawer use)
  */
@@ -93,6 +95,8 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
   const supabase = await createClient();
 
   const todayYmd = jakartaDateString(new Date());
+  // Bukti telat diputuskan atasan langsung; admin hanya menerima yang atasannya admin.
+  const myReportIds = await listMyReportIds();
   const [
     lateRes,
     otRes,
@@ -105,15 +109,18 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
     issueRes,
     selfieRes,
   ] = await Promise.all([
-    supabase
-      .from("attendance_logs")
-      .select(
-        "id, date, user_id, profiles!inner(full_name, email, avatar_url, avatar_seed)"
-      )
-      .eq("late_proof_status", "pending")
-      .not("late_proof_url", "is", null)
-      .order("date", { ascending: false })
-      .limit(200),
+    myReportIds.length === 0
+      ? Promise.resolve({ data: [] })
+      : supabase
+          .from("attendance_logs")
+          .select(
+            "id, date, user_id, profiles!inner(full_name, email, avatar_url, avatar_seed)"
+          )
+          .in("user_id", myReportIds)
+          .eq("late_proof_status", "pending")
+          .not("late_proof_url", "is", null)
+          .order("date", { ascending: false })
+          .limit(200),
     // Sumber SAMA dengan drawer karyawan & aksi Setujui/Tolak
     // (`overtime_requests`), bukan `attendance_logs.overtime_status` —
     // dua tabel itu bisa berbeda, dan Inbox tidak boleh menampilkan yang

@@ -8,6 +8,7 @@ import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
 import { formatLeaveRange, leaveRangesOverlap, resolveLeaveDates } from "@/lib/leave/dates";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { applyLateWaiver } from "@/lib/leave/late-waiver";
+import { getPendingLateProofCountForMe } from "./late-proof-queue.actions";
 
 /**
  * Izin Sakit & Izin Keluar Toko (PRD-4).
@@ -459,8 +460,11 @@ export async function getLeaveApprovalQueue(): Promise<LeaveRequestView[]> {
 }
 
 export async function getPendingLeaveApprovalCountForMe(): Promise<number> {
-  const queue = await getLeaveApprovalQueue();
-  return queue.length;
+  const [queue, lateProofs] = await Promise.all([
+    getLeaveApprovalQueue(),
+    getPendingLateProofCountForMe(),
+  ]);
+  return queue.length + lateProofs;
 }
 
 export interface DecideLeaveRequestInput {

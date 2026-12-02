@@ -2,6 +2,7 @@
 
 import { createAdminClient as adminClient } from "./_supabase-admin";
 import { createClient } from "@/lib/supabase/server";
+import { listMyReportIds } from "./late-proof-queue.actions";
 import {
   getCurrentRole,
   getCurrentUser,
@@ -905,14 +906,26 @@ export async function getEmployeeApprovals(
   if (role !== "admin" || !userId) return [];
 
   const supabase = await createClient();
+  // Bukti telat diputuskan atasan langsung; admin hanya melihatnya bila karyawan itu bawahan langsungnya.
+  const isMyReport = (await listMyReportIds()).includes(userId);
   const [lateRes, otRes] = await Promise.all([
-    supabase
-      .from("attendance_logs")
-      .select("id, date, late_minutes, late_proof_reason, late_proof_url")
-      .eq("user_id", userId)
-      .eq("late_proof_status", "pending")
-      .not("late_proof_url", "is", null)
-      .order("date", { ascending: false }),
+    isMyReport
+      ? supabase
+          .from("attendance_logs")
+          .select("id, date, late_minutes, late_proof_reason, late_proof_url")
+          .eq("user_id", userId)
+          .eq("late_proof_status", "pending")
+          .not("late_proof_url", "is", null)
+          .order("date", { ascending: false })
+      : Promise.resolve({
+          data: [] as {
+            id: string;
+            date: string;
+            late_minutes: number | null;
+            late_proof_reason: string | null;
+            late_proof_url: string | null;
+          }[],
+        }),
     supabase
       .from("overtime_requests")
       .select("id, date, overtime_minutes, reason")

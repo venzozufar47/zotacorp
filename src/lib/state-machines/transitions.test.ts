@@ -97,6 +97,7 @@ function leaveActions(db: FakeDb, actor: string, pushes: string[]) {
     ...common(db, actor, pushes),
     "@/lib/leave/constants": { LEAVE_KIND_LABEL: {} },
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
+    "./late-proof-queue.actions": { getPendingLateProofCountForMe: async () => 0 },
     "@/lib/leave/late-waiver": { applyLateWaiver: () => ({ status: "late_excused", lateMinutes: 0, note: "" }) },
     "@/lib/leave/dates": { formatLeaveRange: () => "", leaveRangesOverlap: () => false, resolveLeaveDates: () => ({ ok: false, error: "tanggal" }) },
   });

@@ -61,6 +61,8 @@ interface AttendanceRow {
   late_proof_status: string | null;
   late_proof_admin_note: string | null;
   late_proof_reason: string | null;
+  /** Admin atasan langsung karyawan ini; bila tidak, bukti telat diputuskan atasannya. */
+  can_review_late_proof?: boolean;
   late_checkout_reason: string | null;
   /** Mandatory note the employee filled in when checking out from outside
    *  all their assigned geofences. null = checkout was inside radius OR
@@ -422,7 +424,7 @@ export function AttendanceRecapTable({
         employeeName: string;
         date: string;
       }> = [];
-      if (r.late_proof_url && r.late_proof_status === "pending") {
+      if (r.late_proof_url && r.late_proof_status === "pending" && r.can_review_late_proof) {
         items.push({
           rowId: r.id,
           kind: "late_proof",
@@ -658,7 +660,12 @@ export function AttendanceRecapTable({
                               &ldquo;{row.late_proof_reason}&rdquo;
                             </p>
                           )}
-                          {row.late_proof_status === "pending" && (
+                          {row.late_proof_status === "pending" && !row.can_review_late_proof && (
+                            <Badge variant="tertiary" className="text-[10px]">
+                              Menunggu atasan
+                            </Badge>
+                          )}
+                          {row.late_proof_status === "pending" && row.can_review_late_proof && (
                             <>
                               {rejectingProofId === row.id ? (
                                 <div className="space-y-1 w-full">

@@ -29,6 +29,7 @@ import {
 } from "@/components/admin/AttendanceMatrixView";
 import { AttendanceLiveView } from "@/components/admin/AttendanceLiveView";
 import { AdminLeaveSection } from "@/components/admin/AdminLeaveSection";
+import { listMyReportIds } from "@/lib/actions/late-proof-queue.actions";
 import { format, startOfMonth, endOfMonth } from "date-fns";
 
 interface SearchParams {
@@ -276,9 +277,13 @@ export default async function AdminAttendancePage({
       }
     }
 
+    // Bukti telat diputuskan atasan langsung: admin hanya boleh memutuskan bawahan langsungnya.
+    const myReports = new Set(await listMyReportIds());
+
     // Merge overtime requests + extra-work entries into attendance rows
     rowsWithOt = data.map((row: Record<string, unknown>) => ({
       ...row,
+      can_review_late_proof: myReports.has(row.user_id as string),
       overtime_requests: overtimeMap[(row as { id: string }).id]
         ? [overtimeMap[(row as { id: string }).id]]
         : [],

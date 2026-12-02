@@ -11,6 +11,8 @@ import {
   listInputableMembers,
 } from "@/lib/actions/leave-requests.actions";
 import { serverNowMs } from "@/lib/leave/constants";
+import { getLateProofQueue } from "@/lib/actions/late-proof-queue.actions";
+import { LateProofApprovals } from "@/components/leave/LateProofApprovals";
 import { getMyBriefingBranches, listRecentHuddles } from "@/lib/actions/team-minutes.actions";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { briefingTimeLabel } from "@/lib/team/briefing-labels";
@@ -149,7 +151,8 @@ export default async function TeamPage({
 
   const section = LEADER_SECTIONS.find((k) => k === bagian) ?? null;
 
-  const [members, notes, leaveQueue, leaveDecisions, colleagues, inputMembers, briefings, myBranches, grievanceInbox, myReports, grievanceEmployees, trustedNames, myLeaderIds] = await Promise.all([
+  const [lateProofQueue, members, notes, leaveQueue, leaveDecisions, colleagues, inputMembers, briefings, myBranches, grievanceInbox, myReports, grievanceEmployees, trustedNames, myLeaderIds] = await Promise.all([
+    getLateProofQueue(),
     getMyTeamTasks(),
     getMyTeamCoachingNotes(),
     getLeaveApprovalQueue(),
@@ -169,6 +172,7 @@ export default async function TeamPage({
     return (
       <div className="space-y-4">
         <TeamSectionHeader section={section} />
+        {section === "izin" && <LateProofApprovals items={lateProofQueue} />}
         {section === "izin" && (
           <LeaveApproverPanel
             queue={leaveQueue}
@@ -225,7 +229,12 @@ export default async function TeamPage({
       />
       <TeamRowList
         rows={[
-          { key: "izin", value: leaveQueue.length, urgent: true, hint: "Menunggu persetujuanmu" },
+          {
+            key: "izin",
+            value: leaveQueue.length + lateProofQueue.length,
+            urgent: true,
+            hint: "Izin dan bukti telat menunggu persetujuanmu",
+          },
           {
             key: "pengaduan",
             value: grievanceInbox.filter((g) => g.status === "submitted").length,
