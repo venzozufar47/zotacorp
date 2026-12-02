@@ -376,6 +376,7 @@ export const dictionary = {
     lateProof: {
       uploadedBadge: "Proof uploaded",
       uploadButton: "Upload late proof",
+      reuploadButton: "Upload new proof",
       dialogTitle: "Upload proof for being late",
       dialogDescription: "Already late? Upload a photo or document that explains why. Your lead decides. If you know you will be late, you can instead request \"Arriving late\" under Leave. JPEG, PNG, WebP or PDF, max 5MB.",
       clickToSelect: "Tap to choose a file",
@@ -1098,6 +1099,7 @@ export const dictionary = {
     lateProof: {
       uploadedBadge: "Bukti terunggah",
       uploadButton: "Unggah bukti telat",
+      reuploadButton: "Unggah bukti baru",
       dialogTitle: "Unggah bukti alasan telat",
       dialogDescription: "Sudah terlanjur telat? Unggah foto atau dokumen yang menjelaskan alasannya. Kepalamu yang memutuskan. Kalau kamu tahu akan telat, ajukan \"Masuk terlambat\" lewat tombol Izin. Format JPEG, PNG, WebP, atau PDF, maksimal 5MB.",
       clickToSelect: "Ketuk untuk memilih file",

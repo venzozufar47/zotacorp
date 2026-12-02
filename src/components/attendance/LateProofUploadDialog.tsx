@@ -79,15 +79,8 @@ export function LateProofUploadDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger className="inline-flex items-center gap-1.5 text-[10px] font-display font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border-2 border-foreground bg-pop-pink text-foreground hover:-translate-y-0.5 transition-transform shadow-hard-sm">
-        {hasExistingProof ? (
-          <>
-            <FileText size={12} strokeWidth={2.5} /> {lp.uploadedBadge}
-          </>
-        ) : (
-          <>
-            <Upload size={12} strokeWidth={2.5} /> {lp.uploadButton}
-          </>
-        )}
+        <Upload size={12} strokeWidth={2.5} />{" "}
+        {hasExistingProof ? lp.reuploadButton : lp.uploadButton}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -125,7 +118,7 @@ export function LateProofUploadDialog({
           <input
             ref={inputRef}
             type="file"
-            accept="image/jpeg,image/png,application/pdf"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
             className="hidden"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
