@@ -98,6 +98,8 @@ test("izin: atasan kedua tidak menimpa keputusan atasan pertama", async () => {
   const actions = load("src/lib/actions/leave-requests.actions.ts", {
     ...common(db, ADMIN, pushes),
     "@/lib/leave/constants": { LEAVE_KIND_LABEL: {} },
+    "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
+    "@/lib/leave/dates": { formatLeaveRange: () => "", leaveRangesOverlap: () => false, resolveLeaveDates: () => ({ ok: false, error: "" }) },
   });
   db.onRead("leave_requests", () => {
     Object.assign(db.tables.leave_requests[0], { status: "approved", approver_id: "leader-1" });
@@ -126,6 +128,8 @@ function payslipActions(db: FakeDb, actor: string, pushes: string[]) {
     "@/lib/cake-bonus": { getCakeBonusDetailByPosition: async () => ({}) },
     "@/lib/cake-bonus/positions": { isCakeBonusPosition: () => false },
     "@/lib/payslip/position-bonus": { positionBonusFor: () => undefined },
+    "@/lib/leave/sick-credit": { computeSickCredit: () => ({ dates: [], overQuota: [], usedInYear: 0 }) },
+    "@/lib/utils/workdays": { isWorkdayFor: () => false, WORKDAYS_DEFAULT: 126 },
     "@/lib/whatsapp/templates": { renderWaTemplate: async () => "" },
     "@/lib/cashflow/format": { formatRp: String },
   });

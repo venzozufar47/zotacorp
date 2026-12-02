@@ -16,6 +16,7 @@ import {
   type ColleagueOption,
 } from "@/lib/actions/leave-requests.actions";
 import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
+import { formatLeaveRange } from "@/lib/leave/dates";
 import { cn } from "@/lib/utils";
 import { LeaveForm, KIND_META } from "./LeaveForm";
 
@@ -61,6 +62,17 @@ function KindChip({ kind }: { kind: LeaveKind }) {
 function RequestDetail({ r }: { r: LeaveRequestView }) {
   return (
     <>
+      {r.startDate && r.endDate && (
+        <p className="text-sm font-medium tabular-nums">
+          {formatLeaveRange(r.startDate, r.endDate)}
+          {r.etaTime && ` · tiba ± ${r.etaTime}`}
+          {r.filedLate && (
+            <span className="ml-2 rounded-full bg-warning/30 px-2 py-0.5 text-[10.5px] font-semibold">
+              Susulan
+            </span>
+          )}
+        </p>
+      )}
       <p className="text-sm">{r.reason}</p>
       {r.plannedReturn && (
         <p className="text-xs text-muted-foreground">Kembali: {r.plannedReturn}</p>

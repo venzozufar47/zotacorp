@@ -10,6 +10,7 @@ export const LEAVE_KIND_LABEL: Record<LeaveKind, string> = {
   sakit: "Izin sakit",
   izin_keluar_toko: "Izin keluar toko",
   lainnya: "Izin lainnya",
+  izin_telat: "Izin datang terlambat",
 };
 
 /**

@@ -5,6 +5,8 @@ import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import { sendPushToUser, sendPushToAdmins } from "@/lib/push/web-push";
 import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
+import { formatLeaveRange, leaveRangesOverlap, resolveLeaveDates } from "@/lib/leave/dates";
+import { jakartaDateString } from "@/lib/utils/jakarta";
 
 /**
  * Izin Sakit & Izin Keluar Toko (PRD-4).
@@ -32,7 +34,7 @@ function db(): any {
   return createAdminClient();
 }
 
-export type LeaveKind = "sakit" | "izin_keluar_toko" | "lainnya";
+export type LeaveKind = "sakit" | "izin_keluar_toko" | "lainnya" | "izin_telat";
 export type LeaveStatus = "pending" | "approved" | "rejected";
 
 export interface LeaveRequestView {
@@ -42,6 +44,13 @@ export interface LeaveRequestView {
   kind: LeaveKind;
   reason: string;
   plannedReturn: string | null;
+  /** Tanggal izin "YYYY-MM-DD"; null pada izin lama sebelum ada tanggal. */
+  startDate: string | null;
+  endDate: string | null;
+  /** Perkiraan tiba "HH:MM", hanya izin datang terlambat. */
+  etaTime: string | null;
+  /** Diajukan setelah harinya lewat (pengajuan susulan). */
+  filedLate: boolean;
   status: LeaveStatus;
   approverId: string | null;
   approverName: string | null;
@@ -85,6 +94,10 @@ function hydrate(rows: any[], names: Map<string, string>): LeaveRequestView[] {
     kind: r.kind,
     reason: r.reason,
     plannedReturn: r.planned_return,
+    startDate: r.start_date ?? null,
+    endDate: r.end_date ?? null,
+    etaTime: r.eta_time ? String(r.eta_time).slice(0, 5) : null,
+    filedLate: !!r.start_date && r.start_date < jakartaDateString(new Date(r.created_at)),
     status: r.status,
     approverId: r.approver_id,
     approverName: r.approver_id ? names.get(r.approver_id) ?? null : null,
@@ -116,6 +129,59 @@ export interface SubmitLeaveRequestInput {
   kind: LeaveKind;
   reason: string;
   plannedReturn?: string | null;
+  /** Tanggal izin "YYYY-MM-DD"; kosong = hari ini. Boleh hari yang sudah lewat. */
+  startDate?: string | null;
+  endDate?: string | null;
+  /** Perkiraan tiba "HH:MM" — wajib untuk izin datang terlambat. */
+  etaTime?: string | null;
+}
+
+/**
+ * Kolom tanggal untuk satu pengajuan: tanggal divalidasi, dan izin sejenis yang
+ * tumpang tindih (menunggu atau disetujui) ditolak supaya satu hari tidak
+ * tercatat dua kali.
+ */
+async function leaveDateFields(
+  userId: string,
+  input: SubmitLeaveRequestInput
+): Promise<
+  | { ok: true; fields: { start_date: string; end_date: string; eta_time: string | null }; label: string }
+  | { ok: false; error: string }
+> {
+  const dates = resolveLeaveDates(input, jakartaDateString(new Date()));
+  if (!dates.ok) return dates;
+  const { startDate, endDate, etaTime } = dates.value;
+
+  // Hanya jenis yang berlaku per hari (sakit, datang terlambat) tidak boleh
+  // dobel. Keluar toko dan "lainnya" bisa terjadi beberapa kali sehari.
+  if (input.kind === "izin_keluar_toko" || input.kind === "lainnya") {
+    return {
+      ok: true,
+      fields: { start_date: startDate, end_date: endDate, eta_time: etaTime },
+      label: formatLeaveRange(startDate, endDate),
+    };
+  }
+
+  const { data: clashes } = await db()
+    .from("leave_requests")
+    .select("start_date, end_date")
+    .eq("user_id", userId)
+    .eq("kind", input.kind)
+    .in("status", ["pending", "approved"])
+    .not("start_date", "is", null)
+    .lte("start_date", endDate)
+    .gte("end_date", startDate);
+  const overlaps = ((clashes ?? []) as { start_date: string; end_date: string }[]).some((c) =>
+    leaveRangesOverlap({ start: startDate, end: endDate }, { start: c.start_date, end: c.end_date })
+  );
+  if (overlaps) {
+    return { ok: false, error: "Sudah ada izin sejenis di tanggal itu (menunggu atau disetujui)" };
+  }
+  return {
+    ok: true,
+    fields: { start_date: startDate, end_date: endDate, eta_time: etaTime },
+    label: formatLeaveRange(startDate, endDate),
+  };
 }
 
 export async function submitLeaveRequest(
@@ -126,6 +192,8 @@ export async function submitLeaveRequest(
   const role = await getCurrentRole();
   if (role === "investor") return { ok: false, error: "Forbidden" };
   if (!input.reason.trim()) return { ok: false, error: "Alasan wajib diisi" };
+  const dateFields = await leaveDateFields(user.id, input);
+  if (!dateFields.ok) return dateFields;
 
   const { data: inserted, error } = await db()
     .from("leave_requests")
@@ -134,6 +202,7 @@ export async function submitLeaveRequest(
       kind: input.kind,
       reason: input.reason.trim(),
       planned_return: input.plannedReturn?.trim() || null,
+      ...dateFields.fields,
     })
     .select("id")
     .single();
@@ -141,7 +210,7 @@ export async function submitLeaveRequest(
 
   const leaders = await leadersOf(user.id);
   const title = `Pengajuan ${LEAVE_KIND_LABEL[input.kind].toLowerCase()} baru`;
-  const body = "Ada pengajuan yang perlu persetujuanmu.";
+  const body = `Ada pengajuan (${dateFields.label}) yang perlu persetujuanmu.`;
   if (leaders.length > 0) {
     await Promise.all(leaders.map((l) => sendPushToUser(l, { title, body, url: "/tim" })));
   } else {
@@ -224,6 +293,8 @@ export async function submitLeaveForMember(
   if (!member || member.role !== "employee" || !member.is_active) {
     return { ok: false, error: "Karyawan tidak ditemukan atau tidak aktif" };
   }
+  const dateFields = await leaveDateFields(input.memberId, input);
+  if (!dateFields.ok) return dateFields;
 
   const { data: inserted, error } = await db()
     .from("leave_requests")
@@ -232,6 +303,7 @@ export async function submitLeaveForMember(
       kind: input.kind,
       reason: input.reason.trim(),
       planned_return: input.plannedReturn?.trim() || null,
+      ...dateFields.fields,
       status: "approved",
       approver_id: user.id,
       decided_at: new Date().toISOString(),
@@ -244,7 +316,7 @@ export async function submitLeaveForMember(
   const names = await namesFor([user.id]);
   await sendPushToUser(input.memberId, {
     title: "Izin dicatat atasan",
-    body: `${LEAVE_KIND_LABEL[input.kind]} dicatat oleh ${names.get(user.id) ?? "atasanmu"}.`,
+    body: `${LEAVE_KIND_LABEL[input.kind]} (${dateFields.label}) dicatat oleh ${names.get(user.id) ?? "atasanmu"}.`,
     url: "/dashboard",
   });
 

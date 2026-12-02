@@ -7,6 +7,7 @@ import {
 } from "@/lib/actions/leave-requests.actions";
 import { LeaveApproverPanel } from "@/components/leave/LeaveParts";
 import { LEAVE_KIND_LABEL, serverNowMs } from "@/lib/leave/constants";
+import { formatLeaveRange } from "@/lib/leave/dates";
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "Menunggu",
@@ -64,7 +65,9 @@ export async function AdminLeaveSection() {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {LEAVE_KIND_LABEL[r.kind]} · {STATUS_LABEL[r.status]}
+                {LEAVE_KIND_LABEL[r.kind]}
+                {r.startDate && r.endDate ? ` · ${formatLeaveRange(r.startDate, r.endDate)}` : ""}
+                {r.filedLate ? " (susulan)" : ""} · {STATUS_LABEL[r.status]}
                 {r.approverName ? ` oleh ${r.approverName}` : ""}
                 {r.enteredByName ? ` · diinput ${r.enteredByName}` : ""}
               </p>
