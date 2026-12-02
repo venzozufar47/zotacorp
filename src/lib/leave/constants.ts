@@ -8,9 +8,9 @@ import type { LeaveKind } from "@/lib/actions/leave-requests.actions";
  */
 export const LEAVE_KIND_LABEL: Record<LeaveKind, string> = {
   sakit: "Izin sakit",
-  izin_keluar_toko: "Izin keluar toko",
-  lainnya: "Izin lainnya",
-  izin_telat: "Izin datang terlambat",
+  izin_keluar_toko: "Izin keluar sebentar",
+  lainnya: "Izin keperluan lain",
+  izin_telat: "Izin masuk terlambat",
 };
 
 /**

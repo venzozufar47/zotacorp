@@ -11,6 +11,7 @@ import { AttendanceHistory } from "@/components/attendance/AttendanceHistory";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { getDictionary } from "@/lib/i18n/server";
 import { jakartaDateString } from "@/lib/utils/jakarta";
+import { getMyLeaderNames } from "@/lib/actions/leave-requests.actions";
 
 /** "YYYY-MM" digeser `delta` bulan. */
 function shiftPeriod(period: string, delta: number): string {
@@ -51,7 +52,7 @@ export default async function AttendancePage({
 
   const from = `${period}-01`;
   const before = `${shiftPeriod(period, 1)}-01`;
-  const [logsRes, settings, profileRes, overtimeRes, extraRes, dict] = await Promise.all([
+  const [logsRes, settings, profileRes, overtimeRes, extraRes, dict, leaderNames] = await Promise.all([
     supabase
       .from("attendance_logs")
       .select("*")
@@ -78,6 +79,7 @@ export default async function AttendancePage({
       .gte("date", from)
       .lt("date", before),
     getDictionary(),
+    getMyLeaderNames(),
   ]);
   const { t } = dict;
 
@@ -107,6 +109,7 @@ export default async function AttendancePage({
         timezone={settings?.timezone}
         workEndTime={profileRes.data?.work_end_time}
         isFlexibleSchedule={profileRes.data?.is_flexible_schedule}
+        leaderNames={leaderNames}
       />
     </div>
   );

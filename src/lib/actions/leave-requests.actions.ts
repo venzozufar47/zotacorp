@@ -9,16 +9,17 @@ import { formatLeaveRange, leaveRangesOverlap, resolveLeaveDates } from "@/lib/l
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { applyLateWaiver } from "@/lib/leave/late-waiver";
 import { getPendingLateProofCountForMe } from "./late-proof-queue.actions";
+import { notifyLeaders } from "@/lib/leave/notify-leaders";
 
 /**
  * Izin Sakit & Izin Keluar Toko (PRD-4).
  *
- * Routing otomatis ke atasan langsung lewat tabel `team_members` yang
+ * Routing otomatis ke kepala (atasan langsung) lewat tabel `team_members` yang
  * SUDAH ADA (migrasi 175, dikelola admin di /admin/tasks) — bukan sistem
- * hierarki baru. Karyawan WAJIB punya atasan: tanpa atasan, izin tidak bisa
- * diajukan (admin mengatur atasannya dulu).
+ * hierarki baru. Karyawan WAJIB punya kepala: tanpa kepala, izin tidak bisa
+ * diajukan (admin mengatur kepalanya dulu).
  *
- * Yang memutuskan selalu atasan langsung pemohon, tanpa pengecualian peran.
+ * Yang memutuskan selalu kepala langsung pemohon, tanpa pengecualian peran.
  * Admin (Owner) hanya memutuskan bawahan langsungnya sendiri (ia atasan
  * mereka di `team_members`); tidak bisa menyetujui, menolak, menimpa, atau
  * mencatatkan izin karyawan lain. Untuk itu ia membaca ringkasannya lewat
@@ -83,7 +84,7 @@ async function namesFor(ids: string[]): Promise<Map<string, string>> {
   return new Map((data ?? []).map((p) => [p.id, p.full_name]));
 }
 
-/** Atasan langsung — leader(s) dari `team_members`, bisa lebih dari satu. */
+/** Kepala langsung — leader(s) dari `team_members`, bisa lebih dari satu. */
 async function leadersOf(userId: string): Promise<string[]> {
   const { data } = await db().from("team_members").select("leader_id").eq("member_id", userId);
   const leaderIds: string[] = (data ?? []).map((r: { leader_id: string }) => r.leader_id);
@@ -261,7 +262,7 @@ export async function submitLeaveRequest(
   if (leaders.length === 0) {
     return {
       ok: false,
-      error: "Kamu belum punya atasan langsung, jadi izin belum bisa diajukan. Minta admin mengatur atasanmu dulu.",
+      error: "Kamu belum punya kepala (atasan langsung), jadi izin belum bisa diajukan. Minta admin mengaturnya dulu.",
     };
   }
   const dateFields = await leaveDateFields(user.id, input);
@@ -280,9 +281,12 @@ export async function submitLeaveRequest(
     .single();
   if (error) return { ok: false, error: error.message };
 
-  const title = `Pengajuan ${LEAVE_KIND_LABEL[input.kind].toLowerCase()} baru`;
-  const body = `Ada pengajuan (${dateFields.label}) yang perlu persetujuanmu.`;
-  await Promise.all(leaders.map((l) => sendPushToUser(l, { title, body, url: "/tim" })));
+  // Kepala diberi tahu siapa yang mengajukan, jenis, tanggal, dan alasannya; tap langsung ke bagian izin.
+  const reasonShort = input.reason.trim().replace(/\s+/g, " ").slice(0, 80);
+  await notifyLeaders(user.id, (name) => ({
+    title: `${name} mengajukan ${LEAVE_KIND_LABEL[input.kind].toLowerCase()}`,
+    body: `${dateFields.label}${dateFields.fields.eta_time ? `, tiba ± ${dateFields.fields.eta_time.slice(0, 5)}` : ""}. ${reasonShort}`,
+  }));
 
   revalidatePath("/tim");
   revalidatePath("/admin/attendance");
@@ -326,7 +330,7 @@ export async function submitLeaveForMember(
   // Hak: hanya atasan langsung anggota itu. Admin tidak mencatatkan izin.
   const leaders = await leadersOf(input.memberId);
   if (!leaders.includes(user.id)) {
-    return { ok: false, error: "Forbidden — kamu bukan atasan langsung karyawan ini" };
+    return { ok: false, error: "Forbidden — kamu bukan kepala langsung karyawan ini" };
   }
   const { data: member } = await db()
     .from("profiles")
@@ -368,8 +372,8 @@ export async function submitLeaveForMember(
         })
       : null;
   await sendPushToUser(input.memberId, {
-    title: "Izin dicatat atasan",
-    body: `${LEAVE_KIND_LABEL[input.kind]} (${dateFields.label}) dicatat oleh ${names.get(user.id) ?? "atasanmu"}.`,
+    title: "Izin dicatat kepalamu",
+    body: `${LEAVE_KIND_LABEL[input.kind]} (${dateFields.label}) dicatat oleh ${names.get(user.id) ?? "kepalamu"}.`,
     url: "/dashboard",
   });
 
@@ -500,7 +504,7 @@ export async function decideLeaveRequest(
   // Hanya atasan langsung pemohon; admin tidak memutuskan izin.
   const leaders = await leadersOf(req.user_id);
   if (!leaders.includes(user.id)) {
-    return { ok: false, error: "Forbidden — kamu bukan atasan langsung pemohon" };
+    return { ok: false, error: "Forbidden — kamu bukan kepala langsung pemohon" };
   }
 
   // Compare-and-set: pemohon bisa punya beberapa atasan; tanpa penjaga ini

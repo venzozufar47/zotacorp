@@ -437,8 +437,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
           href="/tim"
           tone="warn"
           icon={<CalendarClock size={20} />}
-          title={`${pendingLeaveApprovals} pengajuan izin menunggu persetujuanmu`}
-          body="Kamu atasan langsung pemohon — ketuk untuk tinjau."
+          title={`${pendingLeaveApprovals} izin atau bukti telat menunggu keputusanmu`}
+          body="Kamu kepala mereka. Ketuk untuk memutuskan."
         />
       )}
 

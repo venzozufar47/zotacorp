@@ -20,6 +20,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
+import { sendPushToAdmins } from "@/lib/push/web-push";
 
 /**
  * Checklist Offboarding & Cabut Akses (PRD-13). Dipanggil DI SINI, bukan
@@ -35,7 +36,25 @@ async function createOffboardingChecklist(userId: string, triggeredBy: string): 
   const now = new Date().toISOString();
 
   await admin.from("profiles").update({ pos_pin_hash: null }).eq("id", userId);
+  // Anggota yang hanya punya kepala ini akan kehilangan kepalanya: izin dan bukti telat mereka
+  // tidak ada yang memutuskan sampai kepala baru diatur. Admin diberi tahu supaya segera menggantinya.
+  const { data: ledByUser } = await admin.from("team_members").select("member_id").eq("leader_id", userId);
+  const ledIds: string[] = [...new Set<string>((ledByUser ?? []).map((r: { member_id: string }) => r.member_id))];
   await admin.from("team_members").delete().or(`leader_id.eq.${userId},member_id.eq.${userId}`);
+  if (ledIds.length > 0) {
+    const { data: stillLed } = await admin.from("team_members").select("member_id").in("member_id", ledIds);
+    const stillSet = new Set<string>((stillLed ?? []).map((r: { member_id: string }) => r.member_id));
+    const orphanIds = ledIds.filter((id) => !stillSet.has(id));
+    if (orphanIds.length > 0) {
+      const { data: names } = await admin.from("profiles").select("full_name").in("id", orphanIds);
+      const list = (names ?? []).map((p: { full_name: string }) => p.full_name).join(", ");
+      await sendPushToAdmins({
+        title: `${orphanIds.length} anggota kehilangan kepala`,
+        body: `${list}. Atur kepala baru supaya izin dan bukti telat mereka bisa diputuskan.`,
+        url: "/admin/tasks",
+      }).catch(() => undefined);
+    }
+  }
   await admin.from("product_testers").delete().eq("user_id", userId);
   await admin.from("hr_trusted_contacts").delete().eq("user_id", userId);
 

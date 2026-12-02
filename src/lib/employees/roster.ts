@@ -81,6 +81,7 @@ export async function loadRoster(opts?: { userId?: string }): Promise<RosterEntr
     .order("created_at", { ascending: false });
   const leaveQ = db.from("leave_requests").select("user_id").eq("status", "pending");
   const settingsQ = db.from("payslip_settings").select("user_id, is_finalized");
+  const leaderQ = db.from("team_members").select("member_id");
   const locQ = db.from("employee_locations").select("employee_id, location_id");
   const issueQ = db
     .from("payslips")
@@ -97,6 +98,7 @@ export async function loadRoster(opts?: { userId?: string }): Promise<RosterEntr
     { data: locs },
     { data: offs },
     { data: issues },
+    { data: leaderLinks },
   ] =
     await Promise.all([
       profilesQ,
@@ -106,7 +108,11 @@ export async function loadRoster(opts?: { userId?: string }): Promise<RosterEntr
       only ? locQ.eq("employee_id", only) : locQ,
       only ? offQ.eq("user_id", only) : offQ,
       only ? issueQ.eq("user_id", only) : issueQ,
+      only ? leaderQ.eq("member_id", only) : leaderQ,
     ]);
+  const hasLeaderSet = new Set<string>(
+    ((leaderLinks ?? []) as { member_id: string }[]).map((l) => l.member_id)
+  );
 
   const offRows = (offs ?? []) as { id: string; user_id: string }[];
   const { data: offItems } = offRows.length
@@ -176,6 +182,7 @@ export async function loadRoster(opts?: { userId?: string }): Promise<RosterEntr
       contract: contractByUser.get(p.id) ?? null,
       offboarding: offId ? offTally.get(offId) ?? { total: 0, done: 0 } : null,
       pendingLeave: leaveCount.get(p.id) ?? 0,
+      hasLeader: hasLeaderSet.has(p.id),
       openPayslipIssues: issueCount.get(p.id) ?? 0,
     };
     return {

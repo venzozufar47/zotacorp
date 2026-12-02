@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@/lib/supabase/factory";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/types";
+import { notifyLeaders } from "@/lib/leave/notify-leaders";
+import { formatLeaveRange } from "@/lib/leave/dates";
 
 // image/webp wajib ada: klien mengompresi gambar lewat compressImageFile()
 // sebelum unggah, dan sejak Agustus 2026 keluarannya WebP. Tanpa entri ini
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
     }
     if (!reason) {
       return NextResponse.json(
-        { error: "Alasan telat wajib diisi supaya admin tahu konteksnya" },
+        { error: "Alasan telat wajib diisi supaya kepalamu tahu konteksnya" },
         { status: 400 }
       );
     }
@@ -57,7 +59,7 @@ export async function POST(request: Request) {
     // Verify the attendance log belongs to the user and status is 'late'
     const { data: log } = await supabase
       .from("attendance_logs")
-      .select("id, user_id, status, date, late_proof_url")
+      .select("id, user_id, status, date, late_minutes, late_proof_url")
       .eq("id", attendanceLogId)
       .single();
 
@@ -118,7 +120,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Update attendance log — proof submitted, pending admin review
+    // Update attendance log — bukti terkirim, menunggu keputusan kepala langsung
     const { error: updateError } = await adminClient
       .from("attendance_logs")
       .update({
@@ -136,6 +138,12 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
+
+    // Kepala diberi tahu supaya bukti tidak menunggu diam-diam.
+    await notifyLeaders(user.id, (name) => ({
+      title: `${name} mengunggah bukti telat`,
+      body: `${formatLeaveRange(log.date, log.date)}, telat ${log.late_minutes ?? 0} menit. Menunggu keputusanmu. ${reason.slice(0, 80)}`,
+    }));
 
     return NextResponse.json({ ok: true, path: filePath });
   } catch (err) {

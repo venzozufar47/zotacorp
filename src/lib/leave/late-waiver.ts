@@ -55,6 +55,40 @@ export function applyLateWaiver(opts: {
   };
 }
 
+/**
+ * Apakah perubahan absensi oleh admin akan memaafkan atau mengurangi telat.
+ * Itu keputusan kepala; admin hanya boleh bila ia kepala langsung karyawannya.
+ */
+export function waivesLate(opts: {
+  currentStatus: string;
+  currentLateMinutes: number;
+  nextStatus?: string | null;
+  nextLateMinutes?: number | null;
+}): boolean {
+  const next = opts.nextStatus ?? opts.currentStatus;
+  if (opts.nextStatus === "late_excused" && opts.currentStatus !== "late_excused") return true;
+  return (
+    next === "late" &&
+    opts.nextLateMinutes !== undefined &&
+    opts.nextLateMinutes !== null &&
+    opts.nextLateMinutes < opts.currentLateMinutes
+  );
+}
+
+/**
+ * "Tandai bonus" menghapus telat hari itu, jadi hanya sah untuk hari di luar
+ * jadwal kerja karyawan (bitmask 0 = Minggu … 6 = Sabtu) atau hari libur nasional.
+ */
+export function bonusDayAllowed(opts: {
+  workdaysMask: number | null;
+  dayOfWeek: number;
+  isNationalHoliday: boolean;
+}): boolean {
+  if (opts.isNationalHoliday) return true;
+  if (opts.workdaysMask == null) return true;
+  return (opts.workdaysMask & (1 << opts.dayOfWeek)) === 0;
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- klien Supabase longgar (tabel di luar tipe) */
 
 /**

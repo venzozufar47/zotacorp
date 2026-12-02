@@ -111,7 +111,11 @@ function attendanceActions(db: FakeDb, denied: string[], deferred: (() => unknow
     "@/lib/tasks/blocking": { getBlockingTasks: async () => [] },
     "@/lib/tasks/gate": { taskGateMessage: () => "" },
     "@/lib/actions/_supabase-admin": { createAdminClient: () => db },
-    "@/lib/push/web-push": { sendPushToAdmins: async () => {} },
+    "@/lib/push/web-push": { sendPushToAdmins: async () => {}, sendPushToUser: async () => ({ targeted: 0, delivered: 0 }) },
+    "@/lib/leave/notify-leaders": {
+      notifyLeaders: async () => 0,
+      isLeaderOf: async (l: string, m: string) => (db.tables.team_members ?? []).some((r) => r.leader_id === l && r.member_id === m),
+    },
     "@/lib/leave/late-waiver": { applyLateWaiver: () => null, findLateLeave: async () => null },
     "@/lib/push/checkout-gate": { checkoutPushGate: async () => ({ ready: true, attemptedAt: null }) },
     "@/lib/attendance/selfie-gate-db": {

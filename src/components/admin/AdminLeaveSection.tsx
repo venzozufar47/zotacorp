@@ -6,7 +6,6 @@ import {
   listInputableMembers,
 } from "@/lib/actions/leave-requests.actions";
 import { LeaveApproverPanel } from "@/components/leave/LeaveParts";
-import { LateProofApprovals } from "@/components/leave/LateProofApprovals";
 import { getLateProofQueue } from "@/lib/actions/late-proof-queue.actions";
 import { LEAVE_KIND_LABEL, serverNowMs } from "@/lib/leave/constants";
 import { formatLeaveRange } from "@/lib/leave/dates";
@@ -42,11 +41,11 @@ export async function AdminLeaveSection() {
           <div>
             <h2 className="text-base font-bold text-foreground">Bawahan langsung</h2>
             <p className="text-sm text-muted-foreground">
-              Izin dari orang yang atasannya kamu.
+              Izin dan bukti telat dari orang yang kepalanya kamu.
             </p>
           </div>
-          <LateProofApprovals items={lateProofs} />
           <LeaveApproverPanel
+            lateProofs={lateProofs}
             queue={queue}
             recentDecisions={decisions}
             colleagues={colleagues}
@@ -58,7 +57,7 @@ export async function AdminLeaveSection() {
       <div>
         <h2 className="text-base font-bold text-foreground">Ringkasan izin</h2>
         <p className="text-sm text-muted-foreground">
-          14 hari terakhir, semua karyawan. Diputuskan atasan masing-masing; bagian ini hanya untuk dipantau.
+          14 hari terakhir, semua karyawan. Setiap izin diputuskan kepala karyawan itu. Bagian ini hanya untuk dipantau.
         </p>
       </div>
 

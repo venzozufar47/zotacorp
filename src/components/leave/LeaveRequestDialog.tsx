@@ -20,10 +20,10 @@ type DialogData = {
 type Tab = "ajukan" | "riwayat";
 
 /**
- * Izin sakit / keluar toko / tukar shift untuk KARYAWAN — pop-up tepat di
- * bawah tombol Check In, tanpa pindah halaman. Datanya diambil saat dibuka
- * supaya dashboard tidak makin berat. Atasan mengurus persetujuan dan
- * mencatat atas nama anggota di halaman Tim, bukan di sini.
+ * Izin sakit / masuk terlambat / keluar sebentar / keperluan lain untuk
+ * KARYAWAN — pop-up tepat di bawah tombol Check In, tanpa pindah halaman.
+ * Datanya diambil saat dibuka supaya dashboard tidak makin berat. Kepala
+ * mengurus persetujuan dan mencatat atas nama anggota di halaman Tim.
  */
 export function LeaveRequestDialog() {
   const [open, setOpen] = useState(false);
@@ -47,7 +47,7 @@ export function LeaveRequestDialog() {
   }
 
   const leaderLabel =
-    data && data.leaderNames.length > 0 ? data.leaderNames.join(" / ") : "atasan";
+    data && data.leaderNames.length > 0 ? data.leaderNames.join(" / ") : "kepalamu";
   const pendingCount = data?.myRequests.filter((r) => r.status === "pending").length ?? 0;
 
   return (
@@ -90,8 +90,8 @@ export function LeaveRequestDialog() {
                     }
                     note={
                       data.leaderNames.length === 0
-                        ? "Kamu belum punya atasan langsung, jadi izin belum bisa dikirim. Minta admin mengatur atasanmu."
-                        : undefined
+                        ? "Kamu belum punya kepala (atasan langsung), jadi izin belum bisa dikirim. Minta admin mengaturnya."
+                        : `Hanya ${leaderLabel} yang memutuskan, dan ia diberi notifikasi.`
                     }
                     canSubmit={data.leaderNames.length > 0}
                     onSubmit={async (v) => {

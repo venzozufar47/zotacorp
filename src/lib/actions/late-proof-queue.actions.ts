@@ -30,6 +30,11 @@ export async function listMyReportIds(): Promise<string[]> {
   return [...new Set(((data ?? []) as { member_id: string }[]).map((r) => r.member_id))];
 }
 
+/** Apakah pemanggil kepala langsung `userId` (menentukan tombol keputusan tampil di layar admin). */
+export async function amILeaderOf(userId: string): Promise<boolean> {
+  return (await listMyReportIds()).includes(userId);
+}
+
 export async function getLateProofQueue(): Promise<LateProofItem[]> {
   const memberIds = await listMyReportIds();
   if (memberIds.length === 0) return [];

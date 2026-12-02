@@ -95,7 +95,12 @@ test("lembur: log absensi gagal ditulis → permintaan kembali pending", async (
 function leaveActions(db: FakeDb, actor: string, pushes: string[]) {
   return load("src/lib/actions/leave-requests.actions.ts", {
     ...common(db, actor, pushes),
-    "@/lib/leave/constants": { LEAVE_KIND_LABEL: {} },
+    "@/lib/leave/constants": { LEAVE_KIND_LABEL: { sakit: "Izin sakit", izin_telat: "Izin masuk terlambat" } },
+    "@/lib/leave/notify-leaders": {
+      notifyLeaders: async (_uid: string, make: (n: string) => { title: string }) => void pushes.push("kepala:" + make("Ani").title),
+      isLeaderOf: async (l: string, m: string) => (db.tables.team_members ?? []).some((r) => r.leader_id === l && r.member_id === m),
+      inboxUrlFor: () => "/tim",
+    },
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
     "./late-proof-queue.actions": { getPendingLateProofCountForMe: async () => 0 },
     "@/lib/leave/late-waiver": { applyLateWaiver: () => ({ status: "late_excused", lateMinutes: 0, note: "" }) },

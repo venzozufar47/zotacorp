@@ -36,8 +36,9 @@ import { guardCheckoutByStockOpname } from "@/lib/attendance/stock-opname-gate";
 import { getBlockingTasks } from "@/lib/tasks/blocking";
 import { taskGateMessage } from "@/lib/tasks/gate";
 import { createAdminClient } from "@/lib/actions/_supabase-admin";
-import { sendPushToAdmins } from "@/lib/push/web-push";
-import { applyLateWaiver, findLateLeave } from "@/lib/leave/late-waiver";
+import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
+import { isLeaderOf, notifyLeaders } from "@/lib/leave/notify-leaders";
+import { applyLateWaiver, bonusDayAllowed, findLateLeave, waivesLate } from "@/lib/leave/late-waiver";
 import { checkoutPushGate } from "@/lib/push/checkout-gate";
 import { looseDb, effectiveCheckInTime, SELFIE_SESSION_WINDOW_MS } from "@/lib/attendance/selfie-gate-db";
 // Nonaktif sementara 2026-09-12 — lihat komentar di pemanggilnya di bawah.
@@ -428,6 +429,18 @@ export async function checkIn(payload: CheckInPayload) {
       timezone,
     })
   );
+
+  // Kepala langsung diberi tahu anggotanya terlambat, supaya bisa menanyakan lebih awal dan
+  // mengingatkan anggota mengajukan izin bila ada. Dimaafkan penuh oleh izin = tidak perlu.
+  if (status === "late" && late_minutes > 0) {
+    const arrivedAt = now.toLocaleTimeString("id-ID", { timeZone: timezone, hour: "2-digit", minute: "2-digit" });
+    after(() =>
+      notifyLeaders(user.id, (name) => ({
+        title: `${name} terlambat ${late_minutes} menit`,
+        body: `Masuk ${arrivedAt.replace(".", ":")}. Kalau ada izinnya, minta ia mengajukannya.`,
+      }))
+    );
+  }
 
   // Streak ratchet + milestone WA. Runs post-response so Fonnte round-trip
   // never blocks check-in. Guarded against double-firing via
@@ -952,6 +965,16 @@ export async function reviewLateProof(
   if (error) return { error: error.message };
   if (!done || done.length === 0) return { error: "Sudah diputuskan sebelumnya." };
 
+  // Karyawan diberi tahu hasilnya, termasuk alasan bila ditolak.
+  await sendPushToUser(log.user_id, {
+    title: decision === "approved" ? "Bukti telat diterima" : "Bukti telat ditolak",
+    body:
+      decision === "approved"
+        ? "Telatmu dimaafkan oleh kepalamu."
+        : adminNote?.trim() || "Kepalamu menolak buktimu. Kamu bisa mengunggah ulang.",
+    url: "/attendance",
+  }).catch(() => undefined);
+
   // Tanpa revalidatePath, sama alasannya dengan reviewOvertimeRequest: pemanggil memuat ulang sendiri.
   return {};
 }
@@ -1452,10 +1475,28 @@ export async function adminUpdateAttendanceLog(
   const supabase = await createClient();
   const { data: log } = await supabase
     .from("attendance_logs")
-    .select("id, user_id, date, checked_in_at")
+    .select("id, user_id, date, checked_in_at, status, late_minutes")
     .eq("id", payload.attendanceLogId)
     .single();
   if (!log) return { error: "Attendance record not found." };
+
+  // Memaafkan telat (status dimaafkan, atau menurunkan menit telat pada log yang masih telat)
+  // diputuskan kepala langsung karyawan itu. Admin tetap bisa mengoreksi data lain,
+  // dan memaafkan hanya untuk bawahan langsungnya sendiri.
+  if (
+    waivesLate({
+      currentStatus: log.status,
+      currentLateMinutes: Number(log.late_minutes ?? 0),
+      nextStatus: payload.status,
+      nextLateMinutes: payload.lateMinutes,
+    }) &&
+    !(await isLeaderOf(user.id, log.user_id))
+  ) {
+    return {
+      error:
+        "Telat hanya bisa dimaafkan atau dikurangi oleh kepala langsung karyawan ini lewat izin atau bukti telat.",
+    };
+  }
 
   const settings = await getCachedAttendanceSettings();
   const timezone = settings?.timezone ?? "Asia/Jakarta";
@@ -2211,6 +2252,32 @@ export async function setLogWorkdayClassification(
   if (!log) return { error: "Log tidak ditemukan." };
 
   if (bonusDay) {
+    // "Tandai bonus" menghapus telat hari itu, jadi hanya sah untuk hari di luar jadwal kerja
+    // karyawan atau hari libur nasional. Hari kerja biasa yang telat dimaafkan kepalanya.
+    const { data: member } = await supabase
+      .from("profiles")
+      .select("workdays")
+      .eq("id", log.user_id)
+      .maybeSingle();
+    const tz = (await getCachedAttendanceSettings())?.timezone ?? "Asia/Jakarta";
+    const dow = jakartaDayOfWeek(new Date(log.checked_in_at), tz);
+    const { data: holiday } = await supabase
+      .from("national_holidays")
+      .select("id")
+      .eq("holiday_date", jakartaDateString(new Date(log.checked_in_at)))
+      .maybeSingle();
+    if (
+      !bonusDayAllowed({
+        workdaysMask: member?.workdays ?? null,
+        dayOfWeek: dow,
+        isNationalHoliday: !!holiday,
+      })
+    ) {
+      return {
+        error:
+          "Hari ini hari kerja karyawan. Hari bonus hanya untuk hari di luar jadwal atau libur nasional. Telat di hari kerja dimaafkan kepalanya.",
+      };
+    }
     const { error } = await supabase
       .from("attendance_logs")
       .update({

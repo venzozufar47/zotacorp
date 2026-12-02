@@ -23,6 +23,7 @@ import { formatTime } from "@/lib/utils/date";
 import { formatRp } from "@/lib/cashflow/format";
 import { normalizePhone } from "@/lib/whatsapp/normalize-phone";
 import { RejectReasonDialog } from "@/components/admin/RejectReasonDialog";
+import { amILeaderOf } from "@/lib/actions/late-proof-queue.actions";
 import {
   reviewLateProof,
   setLogWorkdayClassification,
@@ -110,6 +111,7 @@ export function AttendanceDayDrawer({
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [stats, setStats] = useState<EmployeeDrawerData | null>(null);
+  const [canReview, setCanReview] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
   const [reviewing, setReviewing] = useState<"accept" | "reject" | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -127,6 +129,13 @@ export function AttendanceDayDrawer({
     let cancelled = false;
     setStatsLoading(true);
     setStats(null);
+    // Tombol keputusan bukti telat hanya untuk kepala langsung karyawan ini.
+    setCanReview(false);
+    amILeaderOf(subject.userId)
+      .then((ok) => {
+        if (!cancelled) setCanReview(ok);
+      })
+      .catch(() => undefined);
     getEmployeeDrawerData(subject.userId)
       .then((d) => {
         if (!cancelled) {
@@ -158,7 +167,8 @@ export function AttendanceDayDrawer({
   if (!subject || !mounted) return null;
 
   const isLate = subject.status === "late";
-  const proofPending = isLate && subject.lateProofStatus === "pending";
+  const proofPending = isLate && subject.lateProofStatus === "pending" && canReview;
+  const proofWaitingOther = isLate && subject.lateProofStatus === "pending" && !canReview;
   const wa =
     stats?.whatsappNumber != null ? normalizePhone(stats.whatsappNumber) : null;
 
@@ -448,6 +458,11 @@ export function AttendanceDayDrawer({
 
         {/* Footer */}
         <footer className="flex items-center gap-2 px-4 py-3 border-t border-border/60 bg-muted/40">
+          {proofWaitingOther && (
+            <p className="flex-1 text-[12px] leading-snug text-muted-foreground">
+              Bukti telat ini menunggu keputusan kepala karyawan. Admin tidak memutuskannya.
+            </p>
+          )}
           {proofPending ? (
             <>
               <button

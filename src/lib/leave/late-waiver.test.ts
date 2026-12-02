@@ -61,3 +61,41 @@ test("findLateLeave memilih jam tiba paling lambat dan menyebut atasan", async (
   const r = await findLateLeave(client, "u1", "2026-11-13");
   assert.deepEqual(r, { eta: "10:30", approverName: "Ika" });
 });
+
+import { bonusDayAllowed, waivesLate } from "./late-waiver.ts";
+import { groupPendingByLeader } from "./reminder-groups.ts";
+
+test("admin memaafkan telat: status dimaafkan atau menit diturunkan dianggap pembebasan", () => {
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30, nextStatus: "late_excused" }), true);
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30, nextLateMinutes: 10 }), true);
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30, nextLateMinutes: 0 }), true);
+});
+
+test("koreksi lain bukan pembebasan: menit naik, status sama, atau sudah dimaafkan", () => {
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30, nextLateMinutes: 45 }), false);
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30, nextLateMinutes: 30 }), false);
+  assert.equal(waivesLate({ currentStatus: "late_excused", currentLateMinutes: 30, nextStatus: "late_excused" }), false);
+  assert.equal(waivesLate({ currentStatus: "on_time", currentLateMinutes: 0, nextStatus: "on_time" }), false);
+  assert.equal(waivesLate({ currentStatus: "late", currentLateMinutes: 30 }), false);
+});
+
+test("hari bonus: sah di luar jadwal atau libur nasional, tidak sah di hari kerja", () => {
+  const monFri = 0b0111110; // Sen–Jum
+  assert.equal(bonusDayAllowed({ workdaysMask: monFri, dayOfWeek: 6, isNationalHoliday: false }), true);
+  assert.equal(bonusDayAllowed({ workdaysMask: monFri, dayOfWeek: 0, isNationalHoliday: false }), true);
+  assert.equal(bonusDayAllowed({ workdaysMask: monFri, dayOfWeek: 3, isNationalHoliday: false }), false);
+  assert.equal(bonusDayAllowed({ workdaysMask: monFri, dayOfWeek: 3, isNationalHoliday: true }), true);
+  assert.equal(bonusDayAllowed({ workdaysMask: null, dayOfWeek: 3, isNationalHoliday: false }), true);
+});
+
+test("pengingat: tiap kepala dihitung sendiri, anggota beberapa kepala dihitung di semuanya", () => {
+  const links = [
+    { leader_id: "A", member_id: "m1" },
+    { leader_id: "B", member_id: "m1" },
+    { leader_id: "A", member_id: "m2" },
+  ];
+  const r = groupPendingByLeader([{ userId: "m1" }, { userId: "m2" }, { userId: "m2" }, { userId: "tanpa-kepala" }], links);
+  assert.equal(r.get("A"), 3);
+  assert.equal(r.get("B"), 1);
+  assert.equal(r.has("tanpa-kepala"), false);
+});

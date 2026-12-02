@@ -16,6 +16,8 @@ import {
   type ColleagueOption,
 } from "@/lib/actions/leave-requests.actions";
 import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
+import { LateProofApprovals } from "./LateProofApprovals";
+import type { LateProofItem } from "@/lib/actions/late-proof-queue.actions";
 import { formatLeaveRange } from "@/lib/leave/dates";
 import { cn } from "@/lib/utils";
 import { LeaveForm, KIND_META } from "./LeaveForm";
@@ -105,7 +107,7 @@ export function HistoryRow({ r, leaderLabel, showName }: { r: LeaveRequestView; 
         <RequestDetail r={r} />
         <p className="text-xs text-muted-foreground">
           {r.status === "pending"
-            ? `Dikirim ${ago(r.createdAt)} · menunggu ${leaderLabel}`
+            ? `Dikirim ${ago(r.createdAt)} · menunggu keputusan ${leaderLabel}`
             : `${status.label} oleh ${r.approverName ?? "—"} · ${ago(r.decidedAt ?? r.createdAt)}`}
           {r.approverNote ? ` — “${r.approverNote}”` : ""}
           {r.backupName ? ` · Pengganti: ${r.backupName}` : ""}
@@ -233,7 +235,7 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Jalur atasan/Owner: pilih anggota lalu catat izinnya — langsung disetujui. */
+/** Jalur kepala: pilih anggota lalu catat izinnya — langsung disetujui. */
 function MemberInputForm({
   members,
   onDone,
@@ -250,7 +252,7 @@ function MemberInputForm({
           <Check /> Catat izin (langsung disetujui)
         </>
       }
-      note="Izin dicatat atas nama anggota dan ditandai sebagai diinput olehmu. Anggota menerima pemberitahuan."
+      note="Izin langsung disetujui, ditandai kamu yang mencatat, dan anggota diberi notifikasi. Untuk izin masuk terlambat, denda telat tanggal itu ikut dibebaskan."
       slot={
         <div className="space-y-1.5">
           <Label>Anggota</Label>
@@ -282,7 +284,7 @@ function MemberInputForm({
   );
 }
 
-/** Kontrol tab pil — dipakai pop-up karyawan dan panel atasan. */
+/** Kontrol tab pil — dipakai pop-up karyawan dan panel kepala. */
 export function SegTabs<T extends string>({
   tabs,
   value,
@@ -340,8 +342,8 @@ export function SegTabs<T extends string>({
 type PanelTab = "persetujuan" | "catat" | "diputuskan";
 
 /**
- * Izin dari sisi atasan — satu panel, dipakai di halaman Tim (atasan langsung)
- * dan di tab Izin halaman Kehadiran admin (Owner, untuk karyawan tanpa atasan): antrean persetujuan,
+ * Izin dan bukti telat dari sisi kepala — satu panel, dipakai di halaman Tim
+ * dan di tab Izin halaman Kehadiran admin (hanya bawahan langsung admin): satu antrean keputusan,
  * catat izin atas nama anggota, dan keputusan terakhir.
  */
 export function LeaveApproverPanel({
@@ -350,7 +352,10 @@ export function LeaveApproverPanel({
   colleagues,
   inputMembers,
   nowMs,
+  lateProofs = [],
 }: {
+  /** Bukti telat bawahan yang menunggu keputusan; tampil satu daftar dengan izin. */
+  lateProofs?: LateProofItem[];
   queue: LeaveRequestView[];
   recentDecisions: LeaveRequestView[];
   colleagues: ColleagueOption[];
@@ -361,8 +366,8 @@ export function LeaveApproverPanel({
   const router = useRouter();
   const [tab, setTab] = useState<PanelTab>("persetujuan");
   const tabs: { id: PanelTab; label: string; count?: number }[] = [
-    { id: "persetujuan", label: "Persetujuan", count: queue.length },
-    ...(inputMembers.length > 0 ? [{ id: "catat" as const, label: "Catat izin" }] : []),
+    { id: "persetujuan", label: "Perlu diputuskan", count: queue.length + lateProofs.length },
+    ...(inputMembers.length > 0 ? [{ id: "catat" as const, label: "Catat untuk anggota" }] : []),
     { id: "diputuskan", label: "Diputuskan" },
   ];
 
@@ -372,10 +377,11 @@ export function LeaveApproverPanel({
         <SegTabs tabs={tabs} value={tab} onChange={setTab} />
 
         {tab === "persetujuan" &&
-          (queue.length === 0 ? (
-            <Empty>Tidak ada pengajuan yang menunggu.</Empty>
+          (queue.length === 0 && lateProofs.length === 0 ? (
+            <Empty>Tidak ada izin atau bukti telat yang menunggu keputusanmu.</Empty>
           ) : (
             <div className="space-y-3">
+              <LateProofApprovals items={lateProofs} />
               {queue.map((r) => (
                 <ApprovalCard key={r.id} r={r} colleagues={colleagues} onDecided={() => router.refresh()} />
               ))}
@@ -394,7 +400,7 @@ export function LeaveApproverPanel({
 
         {tab === "diputuskan" &&
           (recentDecisions.length === 0 ? (
-            <Empty>Belum ada keputusan dalam 14 hari terakhir.</Empty>
+            <Empty>Belum ada izin yang kamu putuskan dalam 14 hari terakhir.</Empty>
           ) : (
             <div className="space-y-2">
               {recentDecisions.map((r) => (

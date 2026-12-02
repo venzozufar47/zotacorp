@@ -32,6 +32,8 @@ interface Props {
   timezone?: string;
   workEndTime?: string;
   isFlexibleSchedule?: boolean;
+  /** Nama kepala langsung; dipakai di teks supaya jelas siapa yang memutuskan. */
+  leaderNames?: string[];
 }
 
 const COPY = {
@@ -45,8 +47,9 @@ const COPY = {
     missingOut: "Belum check-out. Hari ini tidak dihitung di gaji.",
     addOut: "Isi jam pulang",
     noOut: "Belum check-out",
-    noProof: "Telat tanpa keterangan.",
-    rejected: "Alasan telat ditolak.",
+    noProof: "Telat belum dijelaskan. Unggah bukti; {kepala} yang memutuskan.",
+    rejected: "Buktimu ditolak {kepala}. Unggah bukti baru.",
+    proofWait: "Menunggu keputusan {kepala}",
     all: "Semua",
     emptyMonth: "Belum ada absen di bulan ini.",
     emptyFilter: "Tidak ada hari yang cocok.",
@@ -56,7 +59,7 @@ const COPY = {
     duration: "Jam kerja",
     brk: "Istirahat",
     selfie: "Lihat foto",
-    proof: { pending: "Menunggu admin", approved: "Diterima", rejected: "Ditolak" },
+    proof: { pending: "Menunggu kepala", approved: "Disetujui", rejected: "Ditolak" },
     ot: { pending: "menunggu admin", approved: "disetujui", rejected: "ditolak" },
     reason: "Alasan telat",
     adminNote: "Catatan admin",
@@ -73,8 +76,9 @@ const COPY = {
     missingOut: "No check-out. This day is not counted in pay.",
     addOut: "Add check-out",
     noOut: "No check-out",
-    noProof: "Late with no explanation.",
-    rejected: "Late excuse rejected.",
+    noProof: "Late and not explained yet. Upload proof; {kepala} decides.",
+    rejected: "{kepala} rejected your proof. Upload new proof.",
+    proofWait: "Waiting for {kepala}",
     all: "All",
     emptyMonth: "No attendance this month.",
     emptyFilter: "No matching days.",
@@ -84,7 +88,7 @@ const COPY = {
     duration: "Hours worked",
     brk: "Break",
     selfie: "View photo",
-    proof: { pending: "Waiting for admin", approved: "Accepted", rejected: "Rejected" },
+    proof: { pending: "Waiting for your lead", approved: "Approved", rejected: "Rejected" },
     ot: { pending: "waiting for admin", approved: "approved", rejected: "rejected" },
     reason: "Late reason",
     adminNote: "Admin note",
@@ -115,6 +119,7 @@ export function AttendanceHistory({
   timezone,
   workEndTime,
   isFlexibleSchedule,
+  leaderNames = [],
 }: Props) {
   const { t, lang } = useTranslation();
   const c = COPY[lang === "en" ? "en" : "id"];
@@ -136,6 +141,8 @@ export function AttendanceHistory({
     });
   };
   const dur = (mins: number) => formatMinutesHuman(mins, t.units);
+  const kepala = leaderNames.length > 0 ? leaderNames.join(" / ") : lang === "en" ? "your lead" : "kepalamu";
+  const say = (text: string) => text.replace("{kepala}", kepala);
 
   const lateLogs = logs.filter(isLate);
   const otLogs = logs.filter(hasOvertime);
@@ -231,8 +238,8 @@ export function AttendanceHistory({
                         {action === "checkout"
                           ? c.missingOut
                           : action === "reproof"
-                            ? c.rejected
-                            : c.noProof}
+                            ? say(c.rejected)
+                            : say(c.noProof)}
                       </p>
                     </div>
                     {actionButton(log, action)}
@@ -341,8 +348,10 @@ export function AttendanceHistory({
                       )}
                       {log.late_proof_status && (
                         <Line label={c.reason}>
-                          {c.proof[log.late_proof_status as keyof typeof c.proof] ??
-                            log.late_proof_status}
+                          {log.late_proof_status === "pending"
+                            ? say(c.proofWait)
+                            : (c.proof[log.late_proof_status as keyof typeof c.proof] ??
+                              log.late_proof_status)}
                         </Line>
                       )}
                     </dl>

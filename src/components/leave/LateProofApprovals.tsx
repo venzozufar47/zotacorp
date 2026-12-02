@@ -51,7 +51,9 @@ function Card({ item }: { item: LateProofItem }) {
         toast.error(res.error);
         return;
       }
-      toast.success(decision === "approved" ? "Bukti diterima, telat dimaafkan" : "Bukti ditolak");
+      toast.success(
+        decision === "approved" ? "Bukti disetujui. Telatnya dimaafkan." : "Bukti ditolak. Karyawan diberi tahu."
+      );
       router.refresh();
     } finally {
       setBusy(null);
@@ -120,7 +122,7 @@ function Card({ item }: { item: LateProofItem }) {
               disabled={busy !== null}
               onClick={() => decide("approved")}
             >
-              <Check /> Terima
+              <Check /> Setujui
             </Button>
             <Button
               variant="outline"
@@ -137,12 +139,14 @@ function Card({ item }: { item: LateProofItem }) {
   );
 }
 
-/** Bukti telat bawahan langsung yang menunggu keputusan atasan. Kosong = tidak tampil. */
+/** Bukti telat bawahan langsung yang menunggu keputusan kepala. Kosong = tidak tampil. */
 export function LateProofApprovals({ items }: { items: LateProofItem[] }) {
   if (items.length === 0) return null;
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold text-foreground">Bukti telat menunggu ({items.length})</h2>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Bukti alasan telat ({items.length})
+      </h2>
       {items.map((i) => (
         <Card key={i.logId} item={i} />
       ))}

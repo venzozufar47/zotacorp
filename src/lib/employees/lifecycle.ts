@@ -80,6 +80,8 @@ export interface EmployeeFacts {
   contract: ContractFacts | null;
   offboarding: { total: number; done: number } | null;
   pendingLeave: number;
+  /** Punya kepala langsung (`team_members`); tanpa kepala, izin dan bukti telatnya tidak ada yang memutuskan. */
+  hasLeader: boolean;
   /** Slip yang disanggah karyawan dan belum dijawab admin. */
   openPayslipIssues: number;
 }
@@ -254,13 +256,23 @@ export function deriveActions(f: EmployeeFacts, now = new Date()): EmployeeActio
     });
   }
 
-  if (f.pendingLeave > 0) {
+  // Izin dan bukti telat diputuskan kepala, bukan Owner. Owner hanya perlu bergerak bila tidak ada kepalanya.
+  if (!f.hasLeader && f.isActive && !f.isAdmin) {
+    out.push({
+      key: "tanpa_kepala",
+      label: "Belum punya kepala. Izin dan bukti telatnya tidak bisa diputuskan siapa pun",
+      severity: "tinggi",
+      tab: "kerja",
+      owner: "owner",
+    });
+  }
+  if (f.pendingLeave > 0 && f.hasLeader) {
     out.push({
       key: "izin",
-      label: `${f.pendingLeave} izin menunggu keputusan`,
-      severity: "sedang",
+      label: `${f.pendingLeave} izin menunggu keputusan kepalanya`,
+      severity: "info",
       tab: "izin",
-      owner: "owner",
+      owner: "karyawan",
     });
   }
 

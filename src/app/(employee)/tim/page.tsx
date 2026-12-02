@@ -12,7 +12,6 @@ import {
 } from "@/lib/actions/leave-requests.actions";
 import { serverNowMs } from "@/lib/leave/constants";
 import { getLateProofQueue } from "@/lib/actions/late-proof-queue.actions";
-import { LateProofApprovals } from "@/components/leave/LateProofApprovals";
 import { getMyBriefingBranches, listRecentHuddles } from "@/lib/actions/team-minutes.actions";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { briefingTimeLabel } from "@/lib/team/briefing-labels";
@@ -172,9 +171,9 @@ export default async function TeamPage({
     return (
       <div className="space-y-4">
         <TeamSectionHeader section={section} />
-        {section === "izin" && <LateProofApprovals items={lateProofQueue} />}
         {section === "izin" && (
           <LeaveApproverPanel
+            lateProofs={lateProofQueue}
             queue={leaveQueue}
             recentDecisions={leaveDecisions}
             colleagues={colleagues}
@@ -233,7 +232,7 @@ export default async function TeamPage({
             key: "izin",
             value: leaveQueue.length + lateProofQueue.length,
             urgent: true,
-            hint: "Izin dan bukti telat menunggu persetujuanmu",
+            hint: "Izin dan bukti telat yang menunggu keputusanmu",
           },
           {
             key: "pengaduan",

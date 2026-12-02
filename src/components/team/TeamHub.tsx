@@ -8,7 +8,7 @@ export const TEAM_SECTIONS: Record<
   TeamSection,
   { title: string; hint: string; icon: typeof CalendarClock }
 > = {
-  izin: { title: "Perizinan", hint: "Setujui atau catatkan izin anggota", icon: CalendarClock },
+  izin: { title: "Izin dan bukti telat", hint: "Putuskan izin dan bukti telat anggota, atau catatkan izin untuk mereka", icon: CalendarClock },
   briefing: { title: "Briefing kilat", hint: "Target dan fokus harian cabang", icon: Zap },
   catatan: { title: "Catatan pembinaan", hint: "Catatan dan teguran", icon: MessageSquarePlus },
   tugas: { title: "Penugasan", hint: "Progres tugas anggota", icon: ClipboardList },
