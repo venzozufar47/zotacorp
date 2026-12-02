@@ -92,15 +92,25 @@ test("lembur: log absensi gagal ditulis → permintaan kembali pending", async (
   assert.equal(db.tables.attendance_logs[0].overtime_status, "pending");
 });
 
-test("izin: atasan kedua tidak menimpa keputusan atasan pertama", async () => {
-  const db = createFakeDb({ leave_requests: [{ id: "q1", user_id: EMP, status: "pending" }] });
-  const pushes: string[] = [];
-  const actions = load("src/lib/actions/leave-requests.actions.ts", {
-    ...common(db, ADMIN, pushes),
+function leaveActions(db: FakeDb, actor: string, pushes: string[]) {
+  return load("src/lib/actions/leave-requests.actions.ts", {
+    ...common(db, actor, pushes),
     "@/lib/leave/constants": { LEAVE_KIND_LABEL: {} },
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
-    "@/lib/leave/dates": { formatLeaveRange: () => "", leaveRangesOverlap: () => false, resolveLeaveDates: () => ({ ok: false, error: "" }) },
+    "@/lib/leave/dates": { formatLeaveRange: () => "", leaveRangesOverlap: () => false, resolveLeaveDates: () => ({ ok: false, error: "tanggal" }) },
   });
+}
+
+test("izin: atasan kedua tidak menimpa keputusan atasan pertama", async () => {
+  const db = createFakeDb({
+    leave_requests: [{ id: "q1", user_id: EMP, status: "pending" }],
+    team_members: [
+      { member_id: EMP, leader_id: "leader-1" },
+      { member_id: EMP, leader_id: "leader-2" },
+    ],
+  });
+  const pushes: string[] = [];
+  const actions = leaveActions(db, "leader-2", pushes);
   db.onRead("leave_requests", () => {
     Object.assign(db.tables.leave_requests[0], { status: "approved", approver_id: "leader-1" });
   });
@@ -109,6 +119,57 @@ test("izin: atasan kedua tidak menimpa keputusan atasan pertama", async () => {
   assert.equal(db.tables.leave_requests[0].status, "approved");
   assert.equal(db.tables.leave_requests[0].approver_id, "leader-1");
   assert.deepEqual(pushes, []);
+});
+
+test("izin: admin tidak bisa menyetujui atau menolak, meski belum ada keputusan", async () => {
+  const db = createFakeDb({
+    leave_requests: [{ id: "q1", user_id: EMP, status: "pending" }],
+    team_members: [{ member_id: EMP, leader_id: "leader-1" }],
+  });
+  const pushes: string[] = [];
+  const actions = leaveActions(db, ADMIN, pushes);
+  const res = await actions.decideLeaveRequest({ requestId: "q1", decision: "approved" });
+  assert.equal(res.ok, false);
+  assert.equal(db.tables.leave_requests[0].status, "pending");
+  assert.deepEqual(pushes, []);
+});
+
+test("izin: admin yang menjadi atasan langsung boleh memutuskan bawahannya sendiri", async () => {
+  const db = createFakeDb({
+    leave_requests: [{ id: "q1", user_id: EMP, status: "pending" }],
+    team_members: [{ member_id: EMP, leader_id: ADMIN }],
+  });
+  const pushes: string[] = [];
+  const res = await leaveActions(db, ADMIN, pushes).decideLeaveRequest({ requestId: "q1", decision: "approved" });
+  assert.equal(res.ok, true);
+  assert.equal(db.tables.leave_requests[0].status, "approved");
+  assert.equal(db.tables.leave_requests[0].approver_id, ADMIN);
+});
+
+test("izin: karyawan tanpa atasan tidak bisa mengajukan, dan admin tidak ikut menerima", async () => {
+  const db = createFakeDb({ leave_requests: [], team_members: [] });
+  const pushes: string[] = [];
+  const actions = leaveActions(db, EMP, pushes);
+  const res = await actions.submitLeaveRequest({ kind: "sakit", reason: "demam" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /atasan/);
+  assert.equal(db.tables.leave_requests.length, 0);
+  assert.deepEqual(pushes, []);
+});
+
+test("izin: admin tidak bisa mencatatkan izin, hanya atasan langsung", async () => {
+  const db = createFakeDb({
+    profiles: [{ id: EMP, role: "employee", is_active: true }],
+    leave_requests: [],
+    team_members: [{ member_id: EMP, leader_id: "leader-1" }],
+  });
+  const pushes: string[] = [];
+  const asAdmin = await leaveActions(db, ADMIN, pushes).submitLeaveForMember({ memberId: EMP, kind: "sakit", reason: "demam" });
+  assert.equal(asAdmin.ok, false);
+  const orphan = createFakeDb({ profiles: [{ id: EMP, role: "employee", is_active: true }], leave_requests: [], team_members: [] });
+  const noLeader = await leaveActions(orphan, ADMIN, pushes).submitLeaveForMember({ memberId: EMP, kind: "sakit", reason: "demam" });
+  assert.equal(noLeader.ok, false);
+  assert.equal(db.tables.leave_requests.length + orphan.tables.leave_requests.length, 0);
 });
 
 // ─── SM-4: slip gaji ─────────────────────────────────────────────────────────

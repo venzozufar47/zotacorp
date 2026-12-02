@@ -112,11 +112,11 @@ Fixed: SM-7. Open: SM-13.
 
 ## 4. Leave request
 
-File: `src/lib/actions/leave-requests.actions.ts`. `status ∈ {pending, approved, rejected}`. The approver is an admin or any of the employee's direct leaders. There can be more than one leader.
+File: `src/lib/actions/leave-requests.actions.ts`. `status ∈ {pending, approved, rejected}`. Only the employee's direct leaders decide (since 2026-12-02 no role exception: an admin decides only for people who report directly to them in `team_members`, and cannot approve, reject, override, or record leave for anyone else). An employee without a leader cannot submit. There can be more than one leader.
 
 | From | To | Action | Guard |
 |---|---|---|---|
-| none | pending | submit | none |
+| none | pending | submit | employee must have at least one leader |
 | pending | approved / rejected | `decideLeaveRequest` | CAS `status=pending` (was read-check: two leaders could both decide, the last write won, and the employee got two contradictory pushes) |
 
 ## 5. Approval request (removed)

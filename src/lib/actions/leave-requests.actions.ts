@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
-import { sendPushToUser, sendPushToAdmins } from "@/lib/push/web-push";
+import { sendPushToUser } from "@/lib/push/web-push";
 import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
 import { formatLeaveRange, leaveRangesOverlap, resolveLeaveDates } from "@/lib/leave/dates";
 import { jakartaDateString } from "@/lib/utils/jakarta";
@@ -13,12 +13,14 @@ import { jakartaDateString } from "@/lib/utils/jakarta";
  *
  * Routing otomatis ke atasan langsung lewat tabel `team_members` yang
  * SUDAH ADA (migrasi 175, dikelola admin di /admin/tasks) — bukan sistem
- * hierarki baru. Karyawan tanpa leader (biasanya Koordinator Toko sendiri)
- * otomatis jatuh ke admin (Owner) sebagai fallback.
+ * hierarki baru. Karyawan WAJIB punya atasan: tanpa atasan, izin tidak bisa
+ * diajukan (admin mengatur atasannya dulu).
  *
- * Owner SENGAJA tidak diberi notifikasi per-pengajuan — itu yang mau
- * dihindari ("Owner menerima ringkasan, bukan permintaan izin"). Lihat
- * `getLeaveRequestsSummary` untuk ringkasannya.
+ * Yang memutuskan selalu atasan langsung pemohon, tanpa pengecualian peran.
+ * Admin (Owner) hanya memutuskan bawahan langsungnya sendiri (ia atasan
+ * mereka di `team_members`); tidak bisa menyetujui, menolak, menimpa, atau
+ * mencatatkan izin karyawan lain. Untuk itu ia membaca ringkasannya lewat
+ * `getLeaveRequestsSummary`.
  *
  * `leave_requests` / `team_members` belum di generated `Database` type —
  * sama pola dengan `pos-shift.actions.ts`: admin client di-cast `any`
@@ -192,6 +194,13 @@ export async function submitLeaveRequest(
   const role = await getCurrentRole();
   if (role === "investor") return { ok: false, error: "Forbidden" };
   if (!input.reason.trim()) return { ok: false, error: "Alasan wajib diisi" };
+  const leaders = await leadersOf(user.id);
+  if (leaders.length === 0) {
+    return {
+      ok: false,
+      error: "Kamu belum punya atasan langsung, jadi izin belum bisa diajukan. Minta admin mengatur atasanmu dulu.",
+    };
+  }
   const dateFields = await leaveDateFields(user.id, input);
   if (!dateFields.ok) return dateFields;
 
@@ -208,16 +217,9 @@ export async function submitLeaveRequest(
     .single();
   if (error) return { ok: false, error: error.message };
 
-  const leaders = await leadersOf(user.id);
   const title = `Pengajuan ${LEAVE_KIND_LABEL[input.kind].toLowerCase()} baru`;
   const body = `Ada pengajuan (${dateFields.label}) yang perlu persetujuanmu.`;
-  if (leaders.length > 0) {
-    await Promise.all(leaders.map((l) => sendPushToUser(l, { title, body, url: "/tim" })));
-  } else {
-    // Tidak ada leader tercatat (biasanya pemohonnya sendiri sudah level
-    // Koordinator/Kepala Produksi) — jatuh ke admin sebagai fallback.
-    await sendPushToAdmins({ title, body, url: "/admin/attendance?view=izin" });
-  }
+  await Promise.all(leaders.map((l) => sendPushToUser(l, { title, body, url: "/tim" })));
 
   revalidatePath("/tim");
   revalidatePath("/admin/attendance");
@@ -227,26 +229,13 @@ export async function submitLeaveRequest(
 
 /**
  * Anggota yang boleh dicatatkan izinnya oleh pemanggil (jalur "atasan input"):
- *  - atasan langsung → anggotanya di `team_members`;
- *  - Owner (admin) → karyawan aktif yang TIDAK punya atasan (langsung di bawah Owner).
- * Karyawan yang punya atasan tidak bisa diinput Owner — itu tugas atasannya.
+ * anggotanya di `team_members`. Admin tidak mencatatkan izin.
  */
 export async function listInputableMembers(): Promise<ColleagueOption[]> {
   const user = await getCurrentUser();
   if (!user) return [];
-  const role = await getCurrentRole();
-  let ids: string[];
-  if (role === "admin") {
-    const [{ data: people }, { data: links }] = await Promise.all([
-      db().from("profiles").select("id").eq("role", "employee").eq("is_active", true),
-      db().from("team_members").select("member_id"),
-    ]);
-    const hasLeader = new Set<string>((links ?? []).map((l: { member_id: string }) => l.member_id));
-    ids = (people ?? []).map((p: { id: string }) => p.id).filter((id: string) => !hasLeader.has(id));
-  } else {
-    const { data: links } = await db().from("team_members").select("member_id").eq("leader_id", user.id);
-    ids = [...new Set<string>((links ?? []).map((l: { member_id: string }) => l.member_id))];
-  }
+  const { data: links } = await db().from("team_members").select("member_id").eq("leader_id", user.id);
+  const ids = [...new Set<string>((links ?? []).map((l: { member_id: string }) => l.member_id))];
   if (ids.length === 0) return [];
   const { data } = await createAdminClient()
     .from("profiles")
@@ -259,7 +248,7 @@ export async function listInputableMembers(): Promise<ColleagueOption[]> {
 }
 
 /**
- * Jalur kedua: atasan / Owner mencatatkan izin atas nama anggotanya. Langsung
+ * Jalur kedua: atasan mencatatkan izin atas nama anggotanya. Langsung
  * `approved` (yang mencatat sudah pihak yang memutuskan — tanpa persetujuan
  * kedua) dan ditandai `entered_by` supaya riwayat menunjukkan bahwa ini bukan
  * pengajuan karyawan. Izin tidak terhubung ke absen: hari itu tetap dihitung
@@ -271,19 +260,10 @@ export async function submitLeaveForMember(
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
   if (!input.reason.trim()) return { ok: false, error: "Alasan wajib diisi" };
-  // Hak: atasan langsung anggota itu, atau Owner untuk karyawan tanpa atasan.
-  const role = await getCurrentRole();
+  // Hak: hanya atasan langsung anggota itu. Admin tidak mencatatkan izin.
   const leaders = await leadersOf(input.memberId);
-  const allowed =
-    role === "admin" ? leaders.length === 0 : leaders.includes(user.id);
-  if (!allowed) {
-    return {
-      ok: false,
-      error:
-        role === "admin"
-          ? "Karyawan ini punya atasan langsung — izinnya dicatat atasannya."
-          : "Forbidden — kamu bukan atasan langsung karyawan ini",
-    };
+  if (!leaders.includes(user.id)) {
+    return { ok: false, error: "Forbidden — kamu bukan atasan langsung karyawan ini" };
   }
   const { data: member } = await db()
     .from("profiles")
@@ -380,38 +360,27 @@ export async function getRecentLeaveDecisions(): Promise<LeaveRequestView[]> {
   return hydrate(rows, await namesFor(ids));
 }
 
-/** Antrean persetujuan: admin melihat semua pending; leader hanya anggotanya. */
+/** Antrean persetujuan: pengajuan yang menunggu dari anggota tim atasan yang membuka. */
 export async function getLeaveApprovalQueue(): Promise<LeaveRequestView[]> {
   const user = await getCurrentUser();
   if (!user) return [];
-  const role = await getCurrentRole();
-  let rows: any[] = [];
 
-  if (role === "admin") {
-    const { data } = await db()
-      .from("leave_requests")
-      .select("*")
-      .eq("status", "pending")
-      .order("created_at", { ascending: true });
-    rows = data ?? [];
-  } else {
-    const { data: links } = await db()
-      .from("team_members")
-      .select("member_id")
-      .eq("leader_id", user.id);
-    const rawMemberIds: string[] = (links ?? []).map((l: { member_id: string }) => l.member_id);
-    const memberIds = [...new Set(rawMemberIds)];
-    if (memberIds.length === 0) return [];
-    const { data } = await db()
-      .from("leave_requests")
-      .select("*")
-      .in("user_id", memberIds)
-      .eq("status", "pending")
-      .order("created_at", { ascending: true });
-    rows = data ?? [];
-  }
+  const { data: links } = await db()
+    .from("team_members")
+    .select("member_id")
+    .eq("leader_id", user.id);
+  const rawMemberIds: string[] = (links ?? []).map((l: { member_id: string }) => l.member_id);
+  const memberIds = [...new Set(rawMemberIds)];
+  if (memberIds.length === 0) return [];
+  const { data } = await db()
+    .from("leave_requests")
+    .select("*")
+    .in("user_id", memberIds)
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+  const rows = data ?? [];
 
-  const ids = rows.flatMap((r) => [r.user_id, r.approver_id, r.backup_user_id, r.entered_by]);
+  const ids = rows.flatMap((r: any) => [r.user_id, r.approver_id, r.backup_user_id, r.entered_by]);
   const names = await namesFor(ids);
   return hydrate(rows, names);
 }
@@ -431,7 +400,6 @@ export interface DecideLeaveRequestInput {
 export async function decideLeaveRequest(input: DecideLeaveRequestInput): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
-  const role = await getCurrentRole();
 
   const { data: reqData } = await db()
     .from("leave_requests")
@@ -442,11 +410,10 @@ export async function decideLeaveRequest(input: DecideLeaveRequestInput): Promis
   if (!req) return { ok: false, error: "Pengajuan tidak ditemukan" };
   if (req.status !== "pending") return { ok: false, error: "Sudah diproses sebelumnya" };
 
-  if (role !== "admin") {
-    const leaders = await leadersOf(req.user_id);
-    if (!leaders.includes(user.id)) {
-      return { ok: false, error: "Forbidden — kamu bukan atasan langsung pemohon" };
-    }
+  // Hanya atasan langsung pemohon; admin tidak memutuskan izin.
+  const leaders = await leadersOf(req.user_id);
+  if (!leaders.includes(user.id)) {
+    return { ok: false, error: "Forbidden — kamu bukan atasan langsung pemohon" };
   }
 
   // Compare-and-set: pemohon bisa punya beberapa atasan; tanpa penjaga ini
@@ -519,38 +486,3 @@ export async function getLeaveDialogData(): Promise<{
   return { leaderNames, myRequests, nowMs: Date.now() };
 }
 
-/**
- * Antrean Owner: pengajuan yang menunggu dari karyawan TANPA atasan langsung —
- * yang memang jatuh ke Owner. Pengajuan yang punya atasan tidak ditampilkan
- * (itu urusan atasannya; Owner tetap boleh menimpa lewat decideLeaveRequest).
- */
-export async function getOwnerLeaveQueue(): Promise<LeaveRequestView[]> {
-  const role = await getCurrentRole();
-  if (role !== "admin") return [];
-  const [{ data: pending }, { data: links }] = await Promise.all([
-    db().from("leave_requests").select("*").eq("status", "pending").order("created_at", { ascending: true }),
-    db().from("team_members").select("member_id"),
-  ]);
-  const hasLeader = new Set<string>((links ?? []).map((l: { member_id: string }) => l.member_id));
-  const rows = (pending ?? []).filter((r: any) => !hasLeader.has(r.user_id));
-  const ids = rows.flatMap((r: any) => [r.user_id, r.approver_id, r.backup_user_id, r.entered_by]);
-  return hydrate(rows, await namesFor(ids));
-}
-
-/** Keputusan 14 hari terakhir yang diambil/dicatat Owner sendiri. */
-export async function getOwnerRecentDecisions(): Promise<LeaveRequestView[]> {
-  const user = await getCurrentUser();
-  if (!user || (await getCurrentRole()) !== "admin") return [];
-  const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
-  const { data } = await db()
-    .from("leave_requests")
-    .select("*")
-    .eq("approver_id", user.id)
-    .neq("status", "pending")
-    .gte("decided_at", since)
-    .order("decided_at", { ascending: false })
-    .limit(30);
-  const rows = data ?? [];
-  const ids = rows.flatMap((r: any) => [r.user_id, r.approver_id, r.backup_user_id, r.entered_by]);
-  return hydrate(rows, await namesFor(ids));
-}

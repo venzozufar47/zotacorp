@@ -47,7 +47,7 @@ export function LeaveRequestDialog() {
   }
 
   const leaderLabel =
-    data && data.leaderNames.length > 0 ? data.leaderNames.join(" / ") : "Owner";
+    data && data.leaderNames.length > 0 ? data.leaderNames.join(" / ") : "atasan";
   const pendingCount = data?.myRequests.filter((r) => r.status === "pending").length ?? 0;
 
   return (
@@ -90,9 +90,10 @@ export function LeaveRequestDialog() {
                     }
                     note={
                       data.leaderNames.length === 0
-                        ? "Kamu belum punya atasan langsung tercatat, jadi pengajuan masuk ke Owner."
+                        ? "Kamu belum punya atasan langsung, jadi izin belum bisa dikirim. Minta admin mengatur atasanmu."
                         : undefined
                     }
+                    canSubmit={data.leaderNames.length > 0}
                     onSubmit={async (v) => {
                       const res = await submitLeaveRequest(v);
                       if (!res.ok) {

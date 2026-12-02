@@ -1,7 +1,7 @@
 import {
+  getLeaveApprovalQueue,
   getLeaveRequestsSummary,
-  getOwnerLeaveQueue,
-  getOwnerRecentDecisions,
+  getRecentLeaveDecisions,
   listHaengbocakeColleagues,
   listInputableMembers,
 } from "@/lib/actions/leave-requests.actions";
@@ -16,38 +16,50 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * Izin di sisi Owner — tab "Izin" pada halaman Kehadiran: antrean pengajuan dari karyawan tanpa
- * atasan, catat izin untuk mereka, dan ringkasan 7 hari semua pengajuan (dibaca kapan mau, bukan
- * didorong per-pengajuan — Owner sengaja tidak menjadi titik persetujuan rutin).
+ * Izin di sisi Owner — tab "Izin" pada halaman Kehadiran. Owner hanya memutuskan izin
+ * bawahan langsungnya sendiri (pemimpin tim yang atasannya Owner), lewat panel yang sama dengan
+ * atasan lain. Izin karyawan lain tidak bisa diputuskan Owner; untuk itu tersedia ringkasan 14
+ * hari, dibaca kapan mau dan tidak didorong per-pengajuan.
  */
 export async function AdminLeaveSection() {
-  const [res, ownerQueue, ownerDecisions, colleagues, inputMembers] = await Promise.all([
-    getLeaveRequestsSummary(7),
-    getOwnerLeaveQueue(),
-    getOwnerRecentDecisions(),
+  const [res, queue, decisions, colleagues, inputMembers] = await Promise.all([
+    getLeaveRequestsSummary(14),
+    getLeaveApprovalQueue(),
+    getRecentLeaveDecisions(),
     listHaengbocakeColleagues(),
     listInputableMembers(),
   ]);
   const rows = res.ok ? res.data ?? [] : [];
+  const hasReports = inputMembers.length > 0;
 
   return (
     <div className="space-y-4">
-      <LeaveApproverPanel
-        queue={ownerQueue}
-        recentDecisions={ownerDecisions}
-        colleagues={colleagues}
-        inputMembers={inputMembers}
-        nowMs={serverNowMs()}
-      />
+      {hasReports && (
+        <div className="space-y-2">
+          <div>
+            <h2 className="text-base font-bold text-foreground">Bawahan langsung</h2>
+            <p className="text-sm text-muted-foreground">
+              Izin dari orang yang atasannya kamu.
+            </p>
+          </div>
+          <LeaveApproverPanel
+            queue={queue}
+            recentDecisions={decisions}
+            colleagues={colleagues}
+            inputMembers={inputMembers}
+            nowMs={serverNowMs()}
+          />
+        </div>
+      )}
       <div>
         <h2 className="text-base font-bold text-foreground">Ringkasan izin</h2>
         <p className="text-sm text-muted-foreground">
-          7 hari terakhir. Sudah ditangani atasan langsung — ini hanya untuk dipantau.
+          14 hari terakhir, semua karyawan. Diputuskan atasan masing-masing; bagian ini hanya untuk dipantau.
         </p>
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Belum ada pengajuan minggu ini.</p>
+        <p className="text-sm text-muted-foreground">Belum ada pengajuan dalam 14 hari terakhir.</p>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
