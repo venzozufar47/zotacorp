@@ -25,6 +25,7 @@ export function Sidebar({
   hasTeam = false,
   assignmentCount = 0,
   ticketCount = 0,
+  teamCount = 0,
   me = null,
 }: {
   className?: string;
@@ -56,6 +57,8 @@ export function Sidebar({
   assignmentCount?: number;
   /** Tiket yang menunggu tindakan saya (angka penanda menu Tiket). */
   ticketCount?: number;
+  /** Izin dan bukti telat anggota yang menunggu keputusanku (angka penanda menu Tim). */
+  teamCount?: number;
   me?: MenuViewer | null;
 }) {
   const pathname = usePathname();
@@ -72,7 +75,7 @@ export function Sidebar({
       ? [{ href: "/sosmed", icon: Megaphone, label: "Sosmed", color: "bg-pop-pink" }]
       : []),
     ...(hasTeam
-      ? [{ href: "/tim", icon: Users, label: "Tim", color: "bg-quaternary" }]
+      ? [{ href: "/tim", icon: Users, label: "Tim", color: "bg-quaternary", badge: teamCount }]
       : []),
     ...(has360Eval
       ? [{ href: "/evaluasi", icon: ClipboardCheck, label: "Evaluasi", color: "bg-pop-pink" }]

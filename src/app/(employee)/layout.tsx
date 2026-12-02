@@ -17,6 +17,7 @@ import { isProcurementStaff } from "@/lib/procurement/access";
 import { hasPending360Evaluation } from "@/lib/evaluation-360/access";
 import { EMPLOYEE_HOME_FEATURES as FEATURES } from "@/lib/features/employee-home";
 import { isTeamLeader } from "@/lib/tasks/team-access";
+import { getPendingLeaveApprovalCountForMe } from "@/lib/actions/leave-requests.actions";
 
 export default async function EmployeeLayout({
   children,
@@ -43,6 +44,7 @@ export default async function EmployeeLayout({
     hasMetaAds,
     hasTeam,
     hasSopOwner,
+    teamCount,
   ] = await Promise.all([
 
     listMyAssignedBankAccountIds(),
@@ -64,6 +66,8 @@ export default async function EmployeeLayout({
     isMetaAdsViewer(),
     isTeamLeader().then((leader) => leader || FEATURES.pengaduan),
     isSopOwner(),
+    // Angka menu Tim: izin + bukti telat bawahan langsung yang menunggu keputusan. Gagal menghitung tidak boleh menjatuhkan layout.
+    getPendingLeaveApprovalCountForMe().catch(() => 0),
   ]);
   const hasTickets = ticketNav.ok;
   const hasFinance = assignedIds.length > 0;
@@ -98,6 +102,7 @@ export default async function EmployeeLayout({
         hasTeam={hasTeam}
         assignmentCount={assignmentCount}
         ticketCount={ticketNav.count}
+        teamCount={teamCount}
         me={me}
       />
       <main className="flex-1 min-w-0">
@@ -122,6 +127,7 @@ export default async function EmployeeLayout({
         hasTeam={hasTeam}
         assignmentCount={assignmentCount}
         ticketCount={ticketNav.count}
+        teamCount={teamCount}
         me={me}
       />
     </div>
