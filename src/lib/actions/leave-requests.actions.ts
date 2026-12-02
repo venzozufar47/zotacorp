@@ -7,6 +7,7 @@ import { sendPushToUser } from "@/lib/push/web-push";
 import { LEAVE_KIND_LABEL } from "@/lib/leave/constants";
 import { formatLeaveRange, leaveRangesOverlap, resolveLeaveDates } from "@/lib/leave/dates";
 import { jakartaDateString } from "@/lib/utils/jakarta";
+import { applyLateWaiver } from "@/lib/leave/late-waiver";
 
 /**
  * Izin Sakit & Izin Keluar Toko (PRD-4).
@@ -186,6 +187,67 @@ async function leaveDateFields(
   };
 }
 
+const ORG_TIMEZONE = "Asia/Jakarta";
+
+/**
+ * Izin datang terlambat yang disetujui membebaskan denda telat pada tanggalnya:
+ * log telat hari itu menjadi dimaafkan bila karyawan tiba tidak lewat jam
+ * izin, atau menit telatnya dikurangi bila lewat. Berlaku juga untuk hari yang
+ * sudah lewat (pengajuan susulan). Mengembalikan catatan untuk atasan.
+ */
+async function waiveLateForLeave(leave: {
+  userId: string;
+  startDate: string;
+  endDate: string;
+  etaTime: string;
+  approverName: string | null;
+}): Promise<string | null> {
+  const { data: logs } = await db()
+    .from("attendance_logs")
+    .select("id, date, checked_in_at, late_minutes")
+    .eq("user_id", leave.userId)
+    .eq("status", "late")
+    .gte("date", leave.startDate)
+    .lte("date", leave.endDate);
+  let changed = 0;
+  for (const log of (logs ?? []) as { id: string; date: string; checked_in_at: string; late_minutes: number }[]) {
+    const w = applyLateWaiver({
+      arrival: new Date(log.checked_in_at),
+      eta: leave.etaTime,
+      lateMinutes: log.late_minutes,
+      timezone: ORG_TIMEZONE,
+      approverName: leave.approverName,
+    });
+    const { data: done } = await db()
+      .from("attendance_logs")
+      .update({
+        status: w.status,
+        late_minutes: w.lateMinutes,
+        late_proof_status: w.status === "late_excused" ? "approved" : null,
+        late_proof_admin_note: w.note,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", log.id)
+      .eq("status", "late")
+      .select("id");
+    if (done && done.length > 0) changed++;
+  }
+  if (changed === 0) return null;
+
+  // Slip yang sudah final tidak ikut berubah sendiri.
+  const [y, m] = leave.startDate.split("-").map(Number);
+  const { data: slip } = await db()
+    .from("payslips")
+    .select("status")
+    .eq("user_id", leave.userId)
+    .eq("year", y)
+    .eq("month", m)
+    .maybeSingle();
+  return slip?.status === "finalized"
+    ? "Denda telat tanggal itu dibebaskan, tapi slip bulan itu sudah final. Minta admin membukanya kembali untuk dihitung ulang."
+    : "Denda telat tanggal itu dibebaskan.";
+}
+
 export async function submitLeaveRequest(
   input: SubmitLeaveRequestInput
 ): Promise<ActionResult<{ id: string }>> {
@@ -256,7 +318,7 @@ export async function listInputableMembers(): Promise<ColleagueOption[]> {
  */
 export async function submitLeaveForMember(
   input: SubmitLeaveRequestInput & { memberId: string }
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; note?: string }>> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
   if (!input.reason.trim()) return { ok: false, error: "Alasan wajib diisi" };
@@ -294,6 +356,16 @@ export async function submitLeaveForMember(
   if (error) return { ok: false, error: error.message };
 
   const names = await namesFor([user.id]);
+  const note =
+    input.kind === "izin_telat" && dateFields.fields.eta_time
+      ? await waiveLateForLeave({
+          userId: input.memberId,
+          startDate: dateFields.fields.start_date,
+          endDate: dateFields.fields.end_date,
+          etaTime: dateFields.fields.eta_time,
+          approverName: names.get(user.id) ?? null,
+        })
+      : null;
   await sendPushToUser(input.memberId, {
     title: "Izin dicatat atasan",
     body: `${LEAVE_KIND_LABEL[input.kind]} (${dateFields.label}) dicatat oleh ${names.get(user.id) ?? "atasanmu"}.`,
@@ -303,7 +375,8 @@ export async function submitLeaveForMember(
   revalidatePath("/tim");
   revalidatePath("/dashboard");
   revalidatePath("/admin/attendance");
-  return { ok: true, data: { id: (inserted as { id: string }).id } };
+  revalidatePath("/attendance");
+  return { ok: true, data: { id: (inserted as { id: string }).id, note: note ?? undefined } };
 }
 
 export async function getMyLeaveRequests(): Promise<LeaveRequestView[]> {
@@ -397,16 +470,26 @@ export interface DecideLeaveRequestInput {
   backupUserId?: string | null;
 }
 
-export async function decideLeaveRequest(input: DecideLeaveRequestInput): Promise<ActionResult> {
+export async function decideLeaveRequest(
+  input: DecideLeaveRequestInput
+): Promise<ActionResult<{ note?: string }>> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
 
   const { data: reqData } = await db()
     .from("leave_requests")
-    .select("id, user_id, status")
+    .select("id, user_id, status, kind, start_date, end_date, eta_time")
     .eq("id", input.requestId)
     .maybeSingle();
-  const req = reqData as { id: string; user_id: string; status: string } | null;
+  const req = reqData as {
+    id: string;
+    user_id: string;
+    status: string;
+    kind: LeaveKind;
+    start_date: string | null;
+    end_date: string | null;
+    eta_time: string | null;
+  } | null;
   if (!req) return { ok: false, error: "Pengajuan tidak ditemukan" };
   if (req.status !== "pending") return { ok: false, error: "Sudah diproses sebelumnya" };
 
@@ -434,6 +517,19 @@ export async function decideLeaveRequest(input: DecideLeaveRequestInput): Promis
   if (error) return { ok: false, error: error.message };
   if (!decided || decided.length === 0) return { ok: false, error: "Sudah diproses sebelumnya" };
 
+  // Izin datang terlambat yang disetujui membebaskan denda telat tanggal itu.
+  let note: string | null = null;
+  if (input.decision === "approved" && req.kind === "izin_telat" && req.start_date && req.end_date && req.eta_time) {
+    const names = await namesFor([user.id]);
+    note = await waiveLateForLeave({
+      userId: req.user_id,
+      startDate: req.start_date,
+      endDate: req.end_date,
+      etaTime: req.eta_time,
+      approverName: names.get(user.id) ?? null,
+    });
+  }
+
   await sendPushToUser(req.user_id, {
     title: input.decision === "approved" ? "Izin disetujui" : "Izin ditolak",
     body:
@@ -444,8 +540,9 @@ export async function decideLeaveRequest(input: DecideLeaveRequestInput): Promis
 
   revalidatePath("/tim");
   revalidatePath("/admin/attendance");
+  revalidatePath("/attendance");
   revalidatePath("/dashboard");
-  return { ok: true };
+  return { ok: true, data: { note: note ?? undefined } };
 }
 
 /**

@@ -97,6 +97,7 @@ function leaveActions(db: FakeDb, actor: string, pushes: string[]) {
     ...common(db, actor, pushes),
     "@/lib/leave/constants": { LEAVE_KIND_LABEL: {} },
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
+    "@/lib/leave/late-waiver": { applyLateWaiver: () => ({ status: "late_excused", lateMinutes: 0, note: "" }) },
     "@/lib/leave/dates": { formatLeaveRange: () => "", leaveRangesOverlap: () => false, resolveLeaveDates: () => ({ ok: false, error: "tanggal" }) },
   });
 }
@@ -144,6 +145,41 @@ test("izin: admin yang menjadi atasan langsung boleh memutuskan bawahannya sendi
   assert.equal(res.ok, true);
   assert.equal(db.tables.leave_requests[0].status, "approved");
   assert.equal(db.tables.leave_requests[0].approver_id, ADMIN);
+});
+
+test("izin datang terlambat disetujui: log telat tanggal itu dimaafkan, slip final diberi tahu", async () => {
+  const db = createFakeDb({
+    leave_requests: [
+      { id: "q1", user_id: EMP, status: "pending", kind: "izin_telat", start_date: "2026-11-13", end_date: "2026-11-13", eta_time: "10:00:00" },
+    ],
+    team_members: [{ member_id: EMP, leader_id: "leader-1" }],
+    attendance_logs: [
+      { id: "l1", user_id: EMP, date: "2026-11-13", status: "late", late_minutes: 79, checked_in_at: "2026-11-13T02:49:00Z" },
+      { id: "l2", user_id: EMP, date: "2026-11-14", status: "late", late_minutes: 20, checked_in_at: "2026-11-14T02:20:00Z" },
+    ],
+    payslips: [{ user_id: EMP, year: 2026, month: 11, status: "finalized" }],
+    profiles: [{ id: "leader-1", full_name: "Ika" }],
+  });
+  const res = await leaveActions(db, "leader-1", []).decideLeaveRequest({ requestId: "q1", decision: "approved" });
+  assert.equal(res.ok, true);
+  assert.equal(db.tables.attendance_logs[0].status, "late_excused");
+  assert.equal(db.tables.attendance_logs[0].late_proof_status, "approved");
+  // Hari lain di luar tanggal izin tidak tersentuh.
+  assert.equal(db.tables.attendance_logs[1].status, "late");
+  assert.match(res.data?.note ?? "", /sudah final/);
+});
+
+test("izin datang terlambat ditolak: log telat tidak berubah", async () => {
+  const db = createFakeDb({
+    leave_requests: [
+      { id: "q1", user_id: EMP, status: "pending", kind: "izin_telat", start_date: "2026-11-13", end_date: "2026-11-13", eta_time: "10:00:00" },
+    ],
+    team_members: [{ member_id: EMP, leader_id: "leader-1" }],
+    attendance_logs: [{ id: "l1", user_id: EMP, date: "2026-11-13", status: "late", late_minutes: 79, checked_in_at: "2026-11-13T02:49:00Z" }],
+  });
+  const res = await leaveActions(db, "leader-1", []).decideLeaveRequest({ requestId: "q1", decision: "rejected" });
+  assert.equal(res.ok, true);
+  assert.equal(db.tables.attendance_logs[0].status, "late");
 });
 
 test("izin: karyawan tanpa atasan tidak bisa mengajukan, dan admin tidak ikut menerima", async () => {

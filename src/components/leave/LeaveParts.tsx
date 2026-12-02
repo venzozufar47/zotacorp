@@ -143,7 +143,9 @@ function ApprovalCard({
         toast.error(res.error);
         return;
       }
-      toast.success(decision === "approved" ? "Disetujui" : "Ditolak");
+      toast.success(decision === "approved" ? "Disetujui" : "Ditolak", {
+        description: res.data?.note,
+      });
       onDecided();
     } finally {
       setBusy(null);
@@ -271,7 +273,7 @@ function MemberInputForm({
           toast.error(res.error);
           return false;
         }
-        toast.success("Izin tercatat dan disetujui");
+        toast.success("Izin tercatat dan disetujui", { description: res.data?.note });
         setMemberId("");
         onDone();
         return true;

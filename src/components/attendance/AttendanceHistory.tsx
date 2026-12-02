@@ -351,6 +351,9 @@ export function AttendanceHistory({
                         “{log.late_proof_reason}”
                       </p>
                     )}
+                    {log.status === "late_excused" && log.late_proof_admin_note && (
+                      <p className="break-words text-muted-foreground">{log.late_proof_admin_note}</p>
+                    )}
                     {log.late_proof_status === "rejected" && log.late_proof_admin_note && (
                       <p className="break-words text-destructive">
                         {c.adminNote}: {log.late_proof_admin_note}

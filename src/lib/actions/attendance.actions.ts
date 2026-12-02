@@ -37,6 +37,7 @@ import { getBlockingTasks } from "@/lib/tasks/blocking";
 import { taskGateMessage } from "@/lib/tasks/gate";
 import { createAdminClient } from "@/lib/actions/_supabase-admin";
 import { sendPushToAdmins } from "@/lib/push/web-push";
+import { applyLateWaiver, findLateLeave } from "@/lib/leave/late-waiver";
 import { checkoutPushGate } from "@/lib/push/checkout-gate";
 import { looseDb, effectiveCheckInTime, SELFIE_SESSION_WINDOW_MS } from "@/lib/attendance/selfie-gate-db";
 // Nonaktif sementara 2026-09-12 — lihat komentar di pemanggilnya di bawah.
@@ -307,7 +308,7 @@ export async function checkIn(payload: CheckInPayload) {
 
   // Waktu absen = saat selfie PERTAMA sesi ini; foto ulang tidak boleh membuat karyawan terlambat.
   const now = effectiveCheckInTime(new Date(), selfieGate.firstAttemptAt);
-  const { status, late_minutes, bonus_day } = profile
+  const computed = profile
     ? computeCheckInStatus(
         now,
         {
@@ -322,6 +323,23 @@ export async function checkIn(payload: CheckInPayload) {
         isHoliday
       )
     : { status: "unknown" as const, late_minutes: 0, bonus_day: false };
+
+  // Izin datang terlambat yang sudah disetujui atasan membebaskan denda: telat
+  // dimaafkan bila tiba tidak lewat jam izin, dikurangi bila lewat.
+  const lateLeave =
+    computed.status === "late" ? await findLateLeave(createAdminClient(), user.id, today) : null;
+  const waiver = lateLeave
+    ? applyLateWaiver({
+        arrival: now,
+        eta: lateLeave.eta,
+        lateMinutes: computed.late_minutes,
+        timezone,
+        approverName: lateLeave.approverName,
+      })
+    : null;
+  const status = waiver ? waiver.status : computed.status;
+  const late_minutes = waiver ? waiver.lateMinutes : computed.late_minutes;
+  const bonus_day = computed.bonus_day;
 
   // Early-arrival flag: only meaningful on fixed schedules. Stamped at
   // check-in so later admin edits to work_start_time don't retroactively
@@ -367,6 +385,12 @@ export async function checkIn(payload: CheckInPayload) {
     status,
     late_minutes,
     bonus_day,
+    ...(waiver
+      ? {
+          late_proof_status: waiver.status === "late_excused" ? "approved" : null,
+          late_proof_admin_note: waiver.note,
+        }
+      : {}),
   };
   const result = reopen
     ? await writer

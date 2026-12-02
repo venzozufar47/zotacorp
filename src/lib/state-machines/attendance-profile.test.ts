@@ -112,6 +112,7 @@ function attendanceActions(db: FakeDb, denied: string[], deferred: (() => unknow
     "@/lib/tasks/gate": { taskGateMessage: () => "" },
     "@/lib/actions/_supabase-admin": { createAdminClient: () => db },
     "@/lib/push/web-push": { sendPushToAdmins: async () => {} },
+    "@/lib/leave/late-waiver": { applyLateWaiver: () => null, findLateLeave: async () => null },
     "@/lib/push/checkout-gate": { checkoutPushGate: async () => ({ ready: true, attemptedAt: null }) },
     "@/lib/attendance/selfie-gate-db": {
       looseDb: (c: unknown) => c,
