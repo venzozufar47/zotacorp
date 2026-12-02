@@ -54,6 +54,17 @@ function buildEarnings(
   if (basis === "presence" || basis === "both" || basis === "daily") {
     if (prorated > 0) {
       const overworked = p.actual_work_days > p.expected_work_days;
+      const sickPaid = breakdown?.sick_leave_days?.length ?? 0;
+      const sickOver = breakdown?.sick_leave_over_quota?.length ?? 0;
+      const sickNote =
+        sickPaid > 0 || sickOver > 0
+          ? [
+              sickPaid > 0 ? `termasuk ${sickPaid} hari izin sakit` : null,
+              sickOver > 0 ? `${sickOver} hari sakit lewat kuota tidak dibayar` : null,
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : null;
       // Basis "daily": gaji = tarif harian × hari hadir (bukan prorata target).
       rows.push({
         key: "prorata",
@@ -73,7 +84,8 @@ function buildEarnings(
               ? detail.earningProrataNote
                   .replace("{base}", formatIDR(base))
                   .replace("{actual}", String(p.actual_work_days))
-                  .replace("{expected}", String(p.expected_work_days))
+                  .replace("{expected}", String(p.expected_work_days)) +
+                (sickNote ? ` · ${sickNote}` : "")
               : undefined,
       });
     }

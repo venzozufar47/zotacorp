@@ -25,6 +25,8 @@ import { jakartaDateString } from "@/lib/utils/jakarta";
 import { getCakeBonusDetailByPosition } from "@/lib/cake-bonus";
 import { isCakeBonusPosition } from "@/lib/cake-bonus/positions";
 import { positionBonusFor } from "@/lib/payslip/position-bonus";
+import { computeSickCredit, type SickCredit, type SickLeaveRange } from "@/lib/leave/sick-credit";
+import { isWorkdayFor, WORKDAYS_DEFAULT } from "@/lib/utils/workdays";
 import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
 import { renderWaTemplate } from "@/lib/whatsapp/templates";
 import { formatRp } from "@/lib/cashflow/format";
@@ -357,7 +359,8 @@ function calculateFromAttendance(
   settings: PayslipSettings,
   logs: Pick<AttendanceLog, "date" | "checked_in_at" | "checked_out_at" | "overtime_minutes" | "overtime_status" | "late_minutes" | "status" | "is_overtime" | "total_break_minutes" | "late_proof_admin_note" | "late_proof_reason">[],
   overtimeRequests: Pick<OvertimeRequest, "attendance_log_id" | "overtime_minutes" | "status">[],
-  gracePeriodMin: number = 0
+  gracePeriodMin: number = 0,
+  sickCredit: SickCredit | null = null
 ) {
   const completedLogs = logs.filter((l) => l.checked_out_at);
   const expected = settings.expected_work_days;
@@ -380,6 +383,10 @@ function calculateFromAttendance(
     ? completedLogs.filter((l) => l.status !== "bonus")
     : completedLogs;
   const actualWorkDays = regularLogs.length;
+  // Hari izin sakit berbayar dihitung hadir untuk prorata, tetapi tidak untuk
+  // lembur hari ekstra: itu hanya untuk hari yang benar-benar dikerjakan.
+  const sickDays = sickCredit?.dates.length ?? 0;
+  const creditedWorkDays = actualWorkDays + sickDays;
 
   // Prorate — this already rewards extra days (actual/expected > 1 when over-worked),
   // so there is no separate extra-day bonus.
@@ -387,11 +394,11 @@ function calculateFromAttendance(
   // selama karyawan ada di sistem (dipakai untuk freelancer / role yang
   // tidak terikat presence).
   const proratedSalary = isDaily
-    ? Math.round(baseSalary * actualWorkDays)
+    ? Math.round(baseSalary * creditedWorkDays)
     : settings.expected_days_mode === "none"
       ? baseSalary
       : expected > 0
-        ? Math.round((actualWorkDays / expected) * baseSalary)
+        ? Math.round((creditedWorkDays / expected) * baseSalary)
         : 0;
 
   // Overtime — only count approved (overtime_requests currently informational;
@@ -662,10 +669,14 @@ function calculateFromAttendance(
       .map((l) => ({ date: l.date }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     bonus_days: bonusDays.sort((a, b) => a.date.localeCompare(b.date)),
+    ...(sickCredit && sickCredit.dates.length > 0 ? { sick_leave_days: sickCredit.dates } : {}),
+    ...(sickCredit && sickCredit.overQuota.length > 0
+      ? { sick_leave_over_quota: sickCredit.overQuota }
+      : {}),
   };
 
   return {
-    actual_work_days: actualWorkDays,
+    actual_work_days: creditedWorkDays,
     expected_work_days: expected,
     base_salary: baseSalary,
     prorated_salary: proratedSalary,
@@ -775,7 +786,13 @@ type CalcInputs = {
     work_end_time?: string | null;
     break_enabled?: boolean | null;
     break_windows?: unknown;
+    /** Bitmask hari kerja absensi; dipakai menentukan hari kerja untuk kredit izin sakit. */
+    workdays?: number | null;
   };
+  /** Izin sakit disetujui yang bertanggal, tahun ini (kuota dihitung sejak 1 Januari). */
+  sickLeaves?: SickLeaveRange[];
+  /** Tanggal yang sudah punya absen tahun ini, untuk karyawan yang punya izin sakit. */
+  sickAttendedDates?: string[];
   attendanceLogs: Pick<
     AttendanceLog,
     | "id"
@@ -846,6 +863,38 @@ function stableStringify(value: unknown): string {
   );
 }
 
+/**
+ * Hari izin sakit berbayar bulan ini, atau null bila tidak berlaku: tidak ada
+ * izin bertanggal, dasar gaji tidak memakai kehadiran, atau jadwalnya tidak
+ * bisa ditentukan (selang-seling berpasangan, gaji tetap tanpa prorata).
+ */
+function resolveSickCredit(inputs: CalcInputs): SickCredit | null {
+  const leaves = inputs.sickLeaves ?? [];
+  if (leaves.length === 0) return null;
+  const s = inputs.settings;
+  const basis = s.calculation_basis;
+  if (basis !== "presence" && basis !== "both" && basis !== "daily") return null;
+
+  let weekdays: number[];
+  if (s.expected_days_mode === "weekly_pattern") {
+    weekdays = s.expected_weekdays ?? [];
+  } else if (s.expected_days_mode === "manual") {
+    const mask = inputs.profile.workdays ?? WORKDAYS_DEFAULT;
+    weekdays = [0, 1, 2, 3, 4, 5, 6].filter((d) => isWorkdayFor(mask, d));
+  } else {
+    return null;
+  }
+
+  const credit = computeSickCredit({
+    leaves,
+    month: inputs.month,
+    year: inputs.year,
+    weekdays,
+    attendedDates: inputs.sickAttendedDates ?? [],
+  });
+  return credit.dates.length === 0 && credit.overQuota.length === 0 ? null : credit;
+}
+
 /** SHA-256 of stable JSON of the inputs that materially affect the calc. */
 function computeInputsSignature(inputs: CalcInputs): string {
   const s = inputs.settings;
@@ -883,6 +932,11 @@ function computeInputsSignature(inputs: CalcInputs): string {
       bw: inputs.profile.break_windows ?? null,
     },
     cb: inputs.cakeBonus ?? 0,
+    // Hanya ditulis bila ada izin sakit yang berlaku, supaya signature lain tidak berubah.
+    ...(() => {
+      const c = resolveSickCredit(inputs);
+      return c ? { sk: [c.dates, c.overQuota] } : {};
+    })(),
     // Hanya ditulis bila ada, supaya signature karyawan lain tidak berubah.
     ...(inputs.positionBonus ? { pb: inputs.positionBonus.amount } : {}),
     al: inputs.attendanceLogs
@@ -1001,7 +1055,8 @@ function computePayslipFromInputs(inputs: CalcInputs): CalcOutput {
       effectiveSettings,
       inputs.attendanceLogs,
       inputs.overtimeRequests,
-      gracePeriodMin
+      gracePeriodMin,
+      resolveSickCredit(inputs)
     );
   }
 
@@ -1312,10 +1367,11 @@ export async function bulkCalculatePayslips(
     kindsRes,
     payslipsRes,
     cashflowRes,
+    leaveRes,
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, grace_period_min, nickname, full_name, position, work_start_time, work_end_time, break_enabled, break_windows")
+      .select("id, grace_period_min, nickname, full_name, position, work_start_time, work_end_time, break_enabled, break_windows, workdays")
       .in("id", userIds),
     supabase
       .from("attendance_logs")
@@ -1348,6 +1404,17 @@ export async function bulkCalculatePayslips(
       .lt("transaction_date", monthEnd)
       .gt("debit", 0)
       .or("description.ilike.%pinjem%,notes.ilike.%pinjem%"),
+    // Izin sakit disetujui yang bertanggal, dari 1 Januari sampai akhir bulan
+    // (kuota berbayar dihitung per tahun).
+    supabase
+      .from("leave_requests")
+      .select("user_id, start_date, end_date")
+      .eq("kind", "sakit")
+      .eq("status", "approved")
+      .not("start_date", "is", null)
+      .in("user_id", userIds)
+      .gte("end_date", `${year}-01-01`)
+      .lt("start_date", monthEnd),
   ]);
 
   // 3. Index everything by user_id.
@@ -1392,7 +1459,17 @@ export async function bulkCalculatePayslips(
     })
     .map((s) => payslipByUser.get(s.user_id)!.id);
 
-  const [otRes, delRes] = await Promise.all([
+  // Izin sakit per karyawan, dan tanggal absen mereka sepanjang tahun (supaya hari
+  // yang sudah punya absen tidak dikreditkan lagi dan kuota terhitung benar).
+  const sickLeavesByUser = new Map<string, SickLeaveRange[]>();
+  for (const l of (leaveRes.data ?? []) as { user_id: string; start_date: string; end_date: string }[]) {
+    const arr = sickLeavesByUser.get(l.user_id) ?? [];
+    arr.push({ start: l.start_date, end: l.end_date });
+    sickLeavesByUser.set(l.user_id, arr);
+  }
+  const sickUserIds = [...sickLeavesByUser.keys()];
+
+  const [otRes, delRes, sickAttRes] = await Promise.all([
     allLogIds.length > 0
       ? supabase
           .from("overtime_requests")
@@ -1405,7 +1482,21 @@ export async function bulkCalculatePayslips(
           .select("*")
           .in("payslip_id", includesDelivIds)
       : Promise.resolve({ data: [] as PayslipDeliverable[] }),
+    sickUserIds.length > 0
+      ? supabase
+          .from("attendance_logs")
+          .select("user_id, date")
+          .in("user_id", sickUserIds)
+          .gte("date", `${year}-01-01`)
+          .lt("date", monthEnd)
+      : Promise.resolve({ data: [] as { user_id: string; date: string }[] }),
   ]);
+  const sickAttendedByUser = new Map<string, string[]>();
+  for (const a of sickAttRes.data ?? []) {
+    const arr = sickAttendedByUser.get(a.user_id) ?? [];
+    arr.push(a.date);
+    sickAttendedByUser.set(a.user_id, arr);
+  }
   const otReqsByLog = new Map<
     string,
     { attendance_log_id: string; overtime_minutes: number; status: string }[]
@@ -1451,6 +1542,7 @@ export async function bulkCalculatePayslips(
       work_end_time: null,
       break_enabled: false,
       break_windows: [],
+      workdays: null,
     };
     const existing = payslipByUser.get(userId) ?? null;
     if (existing && existing.status === "finalized") {
@@ -1476,7 +1568,10 @@ export async function bulkCalculatePayslips(
         work_end_time: profile.work_end_time ?? null,
         break_enabled: profile.break_enabled ?? false,
         break_windows: profile.break_windows ?? [],
+        workdays: profile.workdays ?? null,
       },
+      sickLeaves: sickLeavesByUser.get(userId),
+      sickAttendedDates: sickAttendedByUser.get(userId),
       attendanceLogs: userLogs,
       overtimeRequests: userOT,
       extraWorkLogs: extraByUser.get(userId) ?? [],
@@ -1801,6 +1896,8 @@ export async function calculatePayslip(
     kindsRes,
     existingRes,
     cashflowRes,
+    leaveRes,
+    sickAttRes,
   ] = await Promise.all([
     supabase
       .from("payslip_settings")
@@ -1809,7 +1906,7 @@ export async function calculatePayslip(
       .single(),
     supabase
       .from("profiles")
-      .select("grace_period_min, nickname, full_name, position, work_start_time, work_end_time, break_enabled, break_windows")
+      .select("grace_period_min, nickname, full_name, position, work_start_time, work_end_time, break_enabled, break_windows, workdays")
       .eq("id", userId)
       .single(),
     supabase
@@ -1845,6 +1942,23 @@ export async function calculatePayslip(
       .lt("transaction_date", monthEnd)
       .gt("debit", 0)
       .or("description.ilike.%pinjem%,notes.ilike.%pinjem%"),
+    // Izin sakit disetujui yang bertanggal sejak 1 Januari (kuota berbayar per tahun)
+    // dan tanggal absen tahun ini, supaya hari yang sudah punya absen tidak dobel.
+    supabase
+      .from("leave_requests")
+      .select("start_date, end_date")
+      .eq("user_id", userId)
+      .eq("kind", "sakit")
+      .eq("status", "approved")
+      .not("start_date", "is", null)
+      .gte("end_date", `${year}-01-01`)
+      .lt("start_date", monthEnd),
+    supabase
+      .from("attendance_logs")
+      .select("date")
+      .eq("user_id", userId)
+      .gte("date", `${year}-01-01`)
+      .lt("date", monthEnd),
   ]);
 
   const settings = settingsRes.data as PayslipSettings | null;
@@ -1932,7 +2046,13 @@ export async function calculatePayslip(
       work_end_time: profileRes.data?.work_end_time ?? null,
       break_enabled: profileRes.data?.break_enabled ?? false,
       break_windows: profileRes.data?.break_windows ?? [],
+      workdays: profileRes.data?.workdays ?? null,
     },
+    sickLeaves: ((leaveRes.data ?? []) as { start_date: string; end_date: string }[]).map((l) => ({
+      start: l.start_date,
+      end: l.end_date,
+    })),
+    sickAttendedDates: (sickAttRes.data ?? []).map((a) => a.date),
     attendanceLogs: logs,
     overtimeRequests,
     extraWorkLogs: extraWorkRes.data ?? [],

@@ -5824,6 +5824,10 @@ export type Database = {
           planned_return: string | null
           reason: string
           status: string
+          start_date: string | null
+          end_date: string | null
+          eta_time: string | null
+          entered_by: string | null
           swap_date: string | null
           swap_with_user_id: string | null
           user_id: string
@@ -5839,6 +5843,10 @@ export type Database = {
           planned_return?: string | null
           reason: string
           status?: string
+          start_date?: string | null
+          end_date?: string | null
+          eta_time?: string | null
+          entered_by?: string | null
           swap_date?: string | null
           swap_with_user_id?: string | null
           user_id: string
@@ -5854,6 +5862,10 @@ export type Database = {
           planned_return?: string | null
           reason?: string
           status?: string
+          start_date?: string | null
+          end_date?: string | null
+          eta_time?: string | null
+          entered_by?: string | null
           swap_date?: string | null
           swap_with_user_id?: string | null
           user_id?: string
@@ -11480,6 +11492,11 @@ export type PayslipBreakdown = {
    *  jam kerja aktual, `pay` = pembayaran reguler (jam × tarif/jam); lembur
    *  di atas jam standar masuk ke `overtime_days`. */
   bonus_days?: Array<{ date: string; hours: number; pay: number }>;
+  /** Hari izin sakit disetujui yang dikreditkan sebagai hari hadir (sudah ada di
+   *  prorata gaji, tanpa nominal sendiri). */
+  sick_leave_days?: string[];
+  /** Hari sakit bulan ini yang tidak dibayar karena kuota tahunan habis. */
+  sick_leave_over_quota?: string[];
 };
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 export type AttendanceLog = Database['public']['Tables']['attendance_logs']['Row'];

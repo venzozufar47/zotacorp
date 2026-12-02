@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, AlertTriangle, ShoppingBag, Sparkles, Cake, ChevronDown } from "lucide-react";
+import { Clock, AlertTriangle, ShoppingBag, Sparkles, Cake, ChevronDown, Thermometer } from "lucide-react";
 import type { PayslipBreakdown } from "@/lib/supabase/types";
 import { formatRp as formatIDR } from "@/lib/cashflow/format";
 import { useTranslation } from "@/lib/i18n/LanguageProvider";
@@ -68,6 +68,8 @@ export function PayslipBreakdownDetails({
   const bonusDays = breakdown.bonus_days ?? [];
   const bonusHours = Math.round(bonusDays.reduce((a, r) => a + r.hours, 0) * 100) / 100;
   const extraWorkDays = breakdown.extra_work_days ?? [];
+  const sickDays = breakdown.sick_leave_days ?? [];
+  const sickOverQuota = breakdown.sick_leave_over_quota ?? [];
 
   const lateDays = breakdown.late_days;
   const totalLateRaw = lateDays.reduce((a, r) => a + r.raw_minutes, 0);
@@ -121,6 +123,27 @@ export function PayslipBreakdownDetails({
               amount={`+ ${formatIDR(row.pay)}`}
               tone="plus"
             />
+          ))}
+        </Section>
+      )}
+
+      {(sickDays.length > 0 || sickOverQuota.length > 0) && (
+        <Section
+          icon={<Thermometer size={14} />}
+          title="Izin sakit"
+          meta={
+            sickOverQuota.length > 0
+              ? `${sickDays.length} hari dibayar · ${sickOverQuota.length} lewat kuota`
+              : "dibayar penuh"
+          }
+          total={`${sickDays.length} hari`}
+          tone="neutral"
+        >
+          {sickDays.map((d) => (
+            <Row key={d} label={formatDate(d, lang)} amount="dihitung hadir" tone="neutral" />
+          ))}
+          {sickOverQuota.map((d) => (
+            <Row key={d} label={formatDate(d, lang)} amount="lewat kuota, tidak dibayar" tone="minus" />
           ))}
         </Section>
       )}
@@ -210,7 +233,11 @@ export function PayslipBreakdownDetails({
   );
 }
 
-const TONE = { plus: "text-quaternary", minus: "text-destructive" } as const;
+const TONE = {
+  plus: "text-quaternary",
+  minus: "text-destructive",
+  neutral: "text-foreground",
+} as const;
 
 function Section({
   icon,
