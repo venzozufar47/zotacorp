@@ -59,13 +59,13 @@ export async function runAiGate(admin: Admin, gate: AiGate, photoPath: string): 
   const mime = blob.type?.startsWith("image/") ? blob.type : (MIME_BY_EXT[ext] ?? "image/jpeg");
   const bytes = await blob.arrayBuffer();
   if (gate.kind === "ac_off") {
-    const ac = await readAcState(bytes);
+    const ac = await readAcState(bytes, mime);
     if (ac.status === "error") console.error("[ai-gate] AI gagal:", ac.error);
     const status = ac.status === "on" || ac.status === "off" ? "ok" : ac.status;
     return {
       block:
         ac.status === "on"
-          ? "AC di foto masih menyala. Matikan lewat remote, tunggu siripnya menutup dan lampunya padam, lalu foto ulang."
+          ? "Lampu indikator AC di foto masih menyala. Matikan lewat remote sampai lampunya padam, lalu foto ulang."
           : null,
       needsReview: status !== "ok",
       patch: { ai_reading: null, ai_status: status, ai_checked_at: at },

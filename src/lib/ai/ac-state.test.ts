@@ -2,17 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { acStateFromObservation } from "./ac-state";
 
-test("mati hanya bila sirip tertutup dan lampu padam", () => {
-  assert.equal(acStateFromObservation({ unit: "close", louver: "closed", light: "off" }), "off");
+test("mati hanya bila AC terlihat dekat dan lampunya padam", () => {
+  assert.equal(acStateFromObservation({ unit: "close", light: "off" }), "off");
 });
 
-test("satu tanda menyala cukup untuk menolak", () => {
-  assert.equal(acStateFromObservation({ unit: "close", louver: "open", light: "unclear" }), "on");
-  assert.equal(acStateFromObservation({ unit: "close", louver: "closed", light: "on" }), "on");
+test("lampu menyala ditolak, juga dari jauh", () => {
+  assert.equal(acStateFromObservation({ unit: "close", light: "on" }), "on");
+  assert.equal(acStateFromObservation({ unit: "far", light: "on" }), "on");
 });
 
-test("foto terlalu jauh, tanpa AC, atau tanda tak jelas tidak dianggap mati", () => {
-  assert.equal(acStateFromObservation({ unit: "far", louver: "closed", light: "off" }), "unreadable");
-  assert.equal(acStateFromObservation({ unit: "none" }), "unreadable");
-  assert.equal(acStateFromObservation({ unit: "close", louver: "closed", light: "unclear" }), "unreadable");
+test("terlalu jauh, tanpa AC, atau lampu tak jelas tidak dianggap mati", () => {
+  assert.equal(acStateFromObservation({ unit: "far", light: "off" }), "unreadable");
+  assert.equal(acStateFromObservation({ unit: "none", light: "on" }), "unreadable");
+  assert.equal(acStateFromObservation({ unit: "close", light: "unclear" }), "unreadable");
 });
