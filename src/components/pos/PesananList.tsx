@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Camera,
   CheckCircle2,
+  Landmark,
   ChevronDown,
   Clock,
   Loader2,
@@ -793,7 +794,8 @@ export function SettlePesananDialog({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [mode, setMode] = useState<"cash" | "qris" | "admin">("cash");
+  const [mode, setMode] = useState<"cash" | "qris" | "admin" | "transfer">("cash");
+  const allowTransfer = usePathname().startsWith("/posmamaya");
   const [cashReceived, setCashReceived] = useState<number | null>(null);
   const [qrisVerification, setQrisVerification] = useState<QrisVerification | null>(null);
   const [qrisReceipt, setQrisReceipt] = useState<File | null>(null);
@@ -836,7 +838,7 @@ export function SettlePesananDialog({
         }
       }
       const label =
-        mode === "cash" ? "Cash" : mode === "qris" ? "QRIS" : "via Admin";
+        mode === "cash" ? "Cash" : mode === "qris" ? "QRIS" : mode === "transfer" ? "Transfer" : "via Admin";
       toast.success(
         `Pesanan ${pesanan.customerName ?? ""} selesai — ${label} ${formatRp(total)}`
       );
@@ -895,11 +897,12 @@ export function SettlePesananDialog({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-muted/40 border border-border">
+        <div className={`grid gap-2 p-1 rounded-xl bg-muted/40 border border-border ${allowTransfer ? "grid-cols-4" : "grid-cols-3"}`}>
           {(
             [
               { id: "cash", label: "Cash", icon: Receipt },
               { id: "qris", label: "QRIS", icon: Camera },
+              ...(allowTransfer ? [{ id: "transfer", label: "Transfer", icon: Landmark } as const] : []),
               { id: "admin", label: "via Admin", icon: MessageCircle },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
@@ -937,6 +940,11 @@ export function SettlePesananDialog({
             onFile={setQrisReceipt}
             disabled={pending}
           />
+        )}
+        {mode === "transfer" && (
+          <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
+            Pastikan uang transfer sudah masuk rekening. Tidak menambah isi laci.
+          </p>
         )}
         {mode === "admin" && (
           <div className="rounded-xl border border-dashed border-pop-amber/50 bg-pop-amber/10 px-3 py-2.5 text-xs text-foreground">

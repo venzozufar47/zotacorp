@@ -28,9 +28,16 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
     ],
   },
   {
+    title: "Transfer ke rekening",
+    items: [
+      "Tercatat di riwayat dan mengurangi stok, tanpa catatan kas di POS dan tanpa menambah laci.",
+      "Omsetnya masuk PnL dari mutasi rekening bank, supaya tidak terhitung dua kali.",
+    ],
+  },
+  {
     title: "Pesanan & diskon",
     items: [
-      "Pesanan belum dibayar: stok langsung berkurang, tetapi kas baru tercatat saat pesanan dilunasi (tunai atau QRIS) di halaman Pesanan.",
+      "Pesanan belum dibayar: stok langsung berkurang, tetapi kas baru tercatat saat pesanan dilunasi (tunai, QRIS, atau transfer) di halaman Pesanan.",
       "Pesanan yang dibayar lewat admin (WhatsApp) tidak membuat catatan kas di POS.",
       "Diskon memakai kampanye milik Mamaya sendiri. Yang masuk kas dan omset adalah harga setelah diskon.",
     ],

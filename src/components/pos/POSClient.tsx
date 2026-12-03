@@ -320,7 +320,7 @@ export function POSClient({
   // Item bebas berbau Mamaya yang menunggu keputusan kasir; null = tidak ada.
   const [mamayaPrompt, setMamayaPrompt] = useState<HandoffItem | null>(null);
   // Pesanan besar berisi item bebas menunggu kasir memilih asal; menyimpan metode bayar yang tertunda.
-  const [originPrompt, setOriginPrompt] = useState<PaymentMethod | "pending" | "shopee" | null>(null);
+  const [originPrompt, setOriginPrompt] = useState<PaymentMethod | "pending" | "shopee" | "transfer" | null>(null);
   // Kasir sudah menegaskan "Semarang" untuk keranjang ini (di-reset saat keranjang dikosongkan).
   const originConfirmedRef = useRef(false);
   // Lanjutan dari POS Semarang: item bebas yang dipindahkan kasir masuk ke keranjang Mamaya.
@@ -381,7 +381,7 @@ export function POSClient({
   // panel cart (cash field / QRIS upload live di footer), bukan modal.
   const [searchQuery, setSearchQuery] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
-  const [payMode, setPayMode] = useState<PaymentMethod | "pending" | "shopee">("cash");
+  const [payMode, setPayMode] = useState<PaymentMethod | "pending" | "shopee" | "transfer">("cash");
   // Nama pemesan + mode fulfillment — wajib untuk SETIAP transaksi.
   // customer_name juga sebagai konfirmasi anti-kepencet sebelum
   // commit (kasir mengetik nama → memastikan tidak salah submit).
@@ -757,7 +757,7 @@ export function POSClient({
     router.push("/posmamaya");
   }
 
-  function submit(method: PaymentMethod | "pending" | "shopee") {
+  function submit(method: PaymentMethod | "pending" | "shopee" | "transfer") {
     const catalogItems: PosSaleItemInput[] = Object.entries(cart)
       .filter(([, qty]) => qty > 0)
       .map(([key, qty]) => {
@@ -870,7 +870,9 @@ export function POSClient({
           ? "Pesanan"
           : method === "cash"
             ? "Cash"
-            : "QRIS";
+            : method === "transfer"
+              ? "Transfer"
+              : "QRIS";
       toast.success(
         method === "pending"
           ? `Pesanan ${customerName.trim()} dibuat — ${formatRp(res.data?.total ?? 0)}`
@@ -992,6 +994,8 @@ export function POSClient({
   const finalTotal = promo ? promo.finalTotal : total;
   const discountAmount = promo ? promo.discountAmount : 0;
   const shopeeAvailable = branch === "Pare" || branch === "Semarang";
+  const transferAvailable = branch === "Mamaya";
+  const isTransferMode = payMode === "transfer";
   const grossTotal = total;
   const payTotal = finalTotal + readyTotal;
 
@@ -1080,7 +1084,7 @@ export function POSClient({
     itemCount === 0 ||
     pending ||
     (!isShopeeMode && voucherBlockText != null) ||
-    (isShopeeMode && readyLines.length > 0) ||
+    ((isShopeeMode || isTransferMode) && readyLines.length > 0) ||
     !customerName.trim() ||
     (payMode === "cash" && (cashReceived == null || cashReceived < payTotal)) ||
     (QRIS_RECEIPT_AT_CHECKOUT &&
@@ -1351,9 +1355,13 @@ export function POSClient({
           </div>
         </div>
 
-        {/* Pay mode picker: Cash / QRIS / Pesanan (+ Shopee di Pare & Semarang). */}
-        <div className={`grid gap-2 p-1 rounded-xl bg-muted/40 border border-border ${shopeeAvailable ? "grid-cols-4" : "grid-cols-3"}`}>
-          {(shopeeAvailable ? (["cash", "qris", "pending", "shopee"] as const) : (["cash", "qris", "pending"] as const)).map((m) => {
+        {/* Pay mode picker: Cash / QRIS / Pesanan (+ Shopee di Pare & Semarang, Transfer di Mamaya). */}
+        <div className={`grid gap-2 p-1 rounded-xl bg-muted/40 border border-border ${shopeeAvailable || transferAvailable ? "grid-cols-4" : "grid-cols-3"}`}>
+          {(shopeeAvailable
+            ? (["cash", "qris", "pending", "shopee"] as const)
+            : transferAvailable
+              ? (["cash", "qris", "transfer", "pending"] as const)
+              : (["cash", "qris", "pending"] as const)).map((m) => {
             const active = payMode === m;
             return (
               <button
@@ -1366,13 +1374,13 @@ export function POSClient({
                       ? "bg-success text-white shadow-sm"
                       : m === "qris"
                         ? "bg-primary text-primary-foreground shadow-sm"
-                        : m === "shopee"
+                        : m === "shopee" || m === "transfer"
                           ? "bg-foreground text-background shadow-sm"
                           : "bg-pop-amber text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {m === "cash" ? "Cash" : m === "qris" ? "QRIS" : m === "shopee" ? "Shopee" : "Pesanan"}
+                {m === "cash" ? "Cash" : m === "qris" ? "QRIS" : m === "shopee" ? "Shopee" : m === "transfer" ? "Transfer" : "Pesanan"}
               </button>
             );
           })}
@@ -1403,6 +1411,13 @@ export function POSClient({
               : "Pesanan Shopee: stok berkurang, tanpa struk dan tanpa promo."}
           </p>
         )}
+        {isTransferMode && (
+          <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            {readyLines.length > 0
+              ? "Ready cake tidak bisa dibayar lewat transfer. Hapus dari keranjang."
+              : "Pastikan uang transfer sudah masuk rekening. Tidak menambah isi laci."}
+          </p>
+        )}
         {!isShopeeMode && voucherBlockText && (
           <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
             {voucherBlockText}
@@ -1417,7 +1432,7 @@ export function POSClient({
               ? "bg-success text-white"
               : payMode === "qris"
                 ? "bg-primary text-primary-foreground"
-                : isShopeeMode
+                : isShopeeMode || isTransferMode
                   ? "bg-foreground text-background"
                   : "bg-pop-amber text-foreground"
           }`}

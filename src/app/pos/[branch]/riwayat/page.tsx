@@ -302,7 +302,9 @@ export default async function PosRiwayatPage({
                           ? "QRIS"
                           : s.paymentMethod === "shopee"
                             ? "Shopee"
-                            : "via Admin"}
+                            : s.paymentMethod === "transfer"
+                              ? "Transfer"
+                              : "via Admin"}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {formatTime(s.saleTime)}

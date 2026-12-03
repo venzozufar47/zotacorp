@@ -520,7 +520,8 @@ export async function settlePesanan(input: {
   if (
     input.settledVia !== "cash" &&
     input.settledVia !== "qris" &&
-    input.settledVia !== "admin"
+    input.settledVia !== "admin" &&
+    input.settledVia !== "transfer"
   )
     return { ok: false, error: "settledVia tidak valid" };
 
@@ -598,11 +599,16 @@ export async function settlePesanan(input: {
   // Ready cake di pesanan ini dibukukan sebagai pembayaran pesanan kuenya (omset kue), BARU saat dibayar. Ditulis
   // sebelum uang POS-nya dicatat; bila langkah sesudahnya gagal, dibatalkan lagi.
   const cakeLines = await loadReadyCakeSaleLines(adminDb, sale.id);
+  if (input.settledVia === "transfer") {
+    if (account?.default_branch !== "Mamaya") return fail("Pembayaran transfer hanya untuk POS Mamaya");
+    if (cakeLines.length > 0) return fail("Ready cake tidak bisa dibayar lewat transfer di POS");
+  }
   const recordCakePay = async (): Promise<string | null> => {
     if (cakeLines.length === 0) return null;
     const res = await recordReadyCakeSalePayments(adminDb, supabase, {
       saleId: sale.id,
-      method: input.settledVia,
+      // "transfer" sudah ditolak di atas bila ada ready cake.
+      method: input.settledVia as Exclude<SettleVia, "transfer">,
       bankAccountId: ledgerAccountId,
       branchLabel: account?.default_branch ?? "",
       userId: gate.userId,
@@ -611,16 +617,16 @@ export async function settlePesanan(input: {
     return res.ok ? null : res.error;
   };
 
-  // Settled via admin: tidak ada cashflow event (uang di luar POS).
-  if (input.settledVia === "admin") {
+  // Admin dan transfer: tidak ada cashflow event (uang masuk di luar laci dan buku POS).
+  if (input.settledVia === "admin" || input.settledVia === "transfer") {
     const cakeErr = await recordCakePay();
     if (cakeErr) return fail(cakeErr);
     const { data: paidRows, error } = await adminDb
       .from("pos_sales")
       .update({
-        payment_method: "admin",
+        payment_method: input.settledVia,
         payment_status: "paid",
-        settled_via: "admin",
+        settled_via: input.settledVia,
         settled_at: nowIso,
         settled_by: gate.userId,
       } as never)

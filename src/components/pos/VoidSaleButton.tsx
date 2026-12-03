@@ -156,7 +156,7 @@ export function VoidSaleButton({
               <p className="text-[11.5px] text-muted-foreground leading-relaxed">
                 Catatan kas dan stok akan kembali seperti transaksi ini tidak
                 pernah ada. Barisnya tetap tersimpan dan ditandai dibatalkan.
-                {sale.paymentMethod !== "qris" && sale.paymentMethod !== "shopee" && " Uang tunai yang dikembalikan ke pembeli sudah otomatis terhitung — jangan mencatat refund lagi."}
+                {sale.paymentMethod !== "qris" && sale.paymentMethod !== "shopee" && sale.paymentMethod !== "transfer" && " Uang tunai yang dikembalikan ke pembeli sudah otomatis terhitung — jangan mencatat refund lagi."}
               </p>
 
               {sale.paymentMethod === "qris" && (

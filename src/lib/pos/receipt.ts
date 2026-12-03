@@ -44,7 +44,7 @@ export function wrapText(s: string, width = COLS): string[] {
   return out;
 }
 
-export type ReceiptMethod = "cash" | "qris" | "pending" | "admin";
+export type ReceiptMethod = "cash" | "qris" | "pending" | "admin" | "transfer";
 export type ReceiptFulfillment = "dine_in" | "take_away" | null;
 
 export interface ReceiptItem {
@@ -121,6 +121,7 @@ function methodLabel(m: ReceiptMethod, L: ReceiptLabels): string {
   if (m === "cash") return L.methodCash;
   if (m === "qris") return L.methodQris;
   if (m === "admin") return L.methodAdmin;
+  if (m === "transfer") return "Transfer";
   return L.methodPending;
 }
 

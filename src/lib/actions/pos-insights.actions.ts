@@ -23,6 +23,8 @@ export interface PosInsightsSummary {
   qrisCount: number;
   shopeeRevenue: number;
   shopeeCount: number;
+  transferRevenue: number;
+  transferCount: number;
   /** Sale yang voided di periode — info aja, tidak masuk revenue. */
   voidedCount: number;
 }
@@ -159,9 +161,9 @@ export async function getPosInsights(
     }
   }
 
-  // Omset = penjualan lunas di POS (cash/QRIS/Shopee), sama dengan kartu "Omset hari ini". Pesanan pending
+  // Omset = penjualan lunas di POS (cash/QRIS/Shopee/transfer), sama dengan kartu "Omset hari ini". Pesanan pending
   // (belum lunas) dan nota yang dibayar lewat admin (uang di luar POS) tidak dihitung.
-  const activeSales = sales.filter((s) => !s.voided_at && s.payment_status === "paid" && ["cash", "qris", "shopee"].includes(s.payment_method));
+  const activeSales = sales.filter((s) => !s.voided_at && s.payment_status === "paid" && ["cash", "qris", "shopee", "transfer"].includes(s.payment_method));
   const voidedCount = sales.filter((s) => s.voided_at).length;
   const activeIds = activeSales.map((s) => s.id);
 
@@ -201,6 +203,8 @@ export async function getPosInsights(
   let qrisCount = 0;
   let shopeeRevenue = 0;
   let shopeeCount = 0;
+  let transferRevenue = 0;
+  let transferCount = 0;
   for (const s of activeSales) {
     const total = Number(s.total);
     revenue += total;
@@ -210,6 +214,9 @@ export async function getPosInsights(
     } else if (s.payment_method === "qris") {
       qrisRevenue += total;
       qrisCount += 1;
+    } else if (s.payment_method === "transfer") {
+      transferRevenue += total;
+      transferCount += 1;
     } else {
       shopeeRevenue += total;
       shopeeCount += 1;
@@ -225,6 +232,8 @@ export async function getPosInsights(
     qrisCount,
     shopeeRevenue,
     shopeeCount,
+    transferRevenue,
+    transferCount,
     voidedCount,
   };
 
