@@ -66,14 +66,18 @@ export async function listAllChecklistRevisions(): Promise<RevisionRow[]> {
 }
 
 /**
- * Atur gate AI satu titik: foto dibaca AI dan sisa token (kWh) di bawah `minKwh` ditolak.
- * `minKwh` null mematikan gate. Perubahan tercatat di riwayat checklist.
+ * Atur gate AI satu titik: `meter_kwh` menolak sisa token di bawah `minKwh`, `ac_off` menolak
+ * foto AC yang masih menyala. `gate` null mematikan gate. Perubahan tercatat di riwayat checklist.
  */
-export async function setItemAiGate(input: { itemId: string; minKwh: number | null }): Promise<ActionResult> {
+export async function setItemAiGate(input: {
+  itemId: string;
+  gate: { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" } | null;
+}): Promise<ActionResult> {
   const gate = await requireAdmin();
   if (!gate.ok) return { ok: false, error: gate.error };
   if (!input.itemId) return { ok: false, error: "Titik tidak dikenal" };
-  const min = input.minKwh == null ? null : Number(input.minKwh);
+  const kind = input.gate?.kind ?? null;
+  const min = input.gate?.kind === "meter_kwh" ? Number(input.gate.minKwh) : null;
   if (min != null && (!Number.isFinite(min) || min <= 0 || min > 100_000)) {
     return { ok: false, error: "Batas harus angka lebih dari 0" };
   }
@@ -84,16 +88,16 @@ export async function setItemAiGate(input: { itemId: string; minKwh: number | nu
     .eq("id", input.itemId)
     .maybeSingle();
   if (!item) return { ok: false, error: "Titik tidak ditemukan" };
-  if (min != null && !item.requires_photo) return { ok: false, error: "Titik ini tidak mewajibkan foto" };
+  if (kind != null && !item.requires_photo) return { ok: false, error: "Titik ini tidak mewajibkan foto" };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
   const { error } =
-    min == null
+    kind == null
       ? await db.from("cleaning_item_ai_gates").delete().eq("item_id", input.itemId)
       : await db
           .from("cleaning_item_ai_gates")
           .upsert(
-            { item_id: input.itemId, kind: "meter_kwh", min_value: min, is_active: true, updated_by: gate.userId, updated_at: new Date().toISOString() },
+            { item_id: input.itemId, kind, min_value: min, is_active: true, updated_by: gate.userId, updated_at: new Date().toISOString() },
             { onConflict: "item_id" }
           );
   if (error) return { ok: false, error: error.message };
@@ -101,7 +105,8 @@ export async function setItemAiGate(input: { itemId: string; minKwh: number | nu
     supabase,
     item.checklist_id,
     gate.userId,
-    min == null ? `Titik "${clip(item.title)}": gate AI dimatikan` : `Titik "${clip(item.title)}": gate AI sisa token ≥ ${min} kWh`
+    `Titik "${clip(item.title)}": ` +
+      (kind == null ? "gate AI dimatikan" : kind === "ac_off" ? "gate AI cek AC mati" : `gate AI sisa token ≥ ${min} kWh`)
   );
   revalidatePath("/admin/cleaning");
   return { ok: true };

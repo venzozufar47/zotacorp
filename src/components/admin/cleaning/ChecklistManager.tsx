@@ -270,6 +270,7 @@ function ChecklistCard({
       : null,
     cl.owner_name ? `Pemilik ${cl.owner_name}` : null,
     gateMin != null ? `AI token ≥ ${gateMin} kWh` : null,
+    cl.items.some((i) => i.ai_gate_ac_off) ? "AI cek AC mati" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -669,8 +670,8 @@ function ItemRow({
 }
 
 /**
- * Gate AI per titik: foto dibaca AI (Gemini gratis) dan sisa token di bawah batas ditolak,
- * jadi karyawan wajib mengisi token dulu. Checklist milik satu cabang → batas ini per cabang.
+ * Gate AI per titik: foto dibaca AI (Gemini); sisa token di bawah batas, atau AC yang masih
+ * menyala, ditolak. Checklist milik satu cabang → gate ini per cabang.
  */
 function AiGateRow({
   item,
@@ -684,22 +685,47 @@ function AiGateRow({
   const [on, setOn] = useState(false);
   const [val, setVal] = useState(String(item.ai_gate_min ?? 100));
   const active = item.ai_gate_min != null;
-  const save = (min: number | null, msg: string) =>
+  const save = (gate: Parameters<typeof setItemAiGate>[0]["gate"], msg: string) =>
     run(async () => {
-      const res = await setItemAiGate({ itemId: item.id, minKwh: min });
+      const res = await setItemAiGate({ itemId: item.id, gate });
       return res.ok ? { ok: true as const } : { error: res.error };
     }, msg);
 
-  if (!active && !on) {
+  if (item.ai_gate_ac_off) {
     return (
-      <button
-        type="button"
-        onClick={() => setOn(true)}
-        disabled={pending}
-        className="mt-1.5 ml-[52px] inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50"
-      >
-        + Gate AI: baca sisa token (kWh) dari foto
-      </button>
+      <div className="mt-1.5 ml-[52px] flex flex-wrap items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-1.5 text-[11.5px]">
+        <span className="font-semibold">Gate AI</span>
+        <span className="text-muted-foreground">foto ditolak bila AC masih menyala</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2 text-[11px]"
+          disabled={pending}
+          onClick={() => save(null, "Gate AI dimatikan")}
+        >
+          Matikan
+        </Button>
+      </div>
+    );
+  }
+  if (!active && !on) {
+    const addClass =
+      "inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50";
+    return (
+      <div className="mt-1.5 ml-[52px] flex flex-wrap gap-x-3 gap-y-1">
+        <button type="button" onClick={() => setOn(true)} disabled={pending} className={addClass}>
+          + Gate AI: baca sisa token (kWh) dari foto
+        </button>
+        <button
+          type="button"
+          onClick={() => save({ kind: "ac_off" }, "Gate AI disimpan")}
+          disabled={pending}
+          className={addClass}
+        >
+          + Gate AI: cek AC sudah mati
+        </button>
+      </div>
     );
   }
   return (
@@ -723,7 +749,7 @@ function AiGateRow({
         className="h-7 px-2 text-[11px]"
         disabled={pending || !(Number(val) > 0)}
         onClick={() => {
-          save(Number(val), "Gate AI disimpan");
+          save({ kind: "meter_kwh", minKwh: Number(val) }, "Gate AI disimpan");
           setOn(false);
         }}
       >

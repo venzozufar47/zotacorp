@@ -47,6 +47,8 @@ export interface CleaningItem {
   photos: ItemPhoto[];
   /** Gate AI aktif: batas minimal sisa token (kWh) yang dibaca dari foto. null = tanpa gate. */
   ai_gate_min: number | null;
+  /** Gate AI aktif: AC di foto harus sudah mati. */
+  ai_gate_ac_off: boolean;
 }
 
 export interface CleaningChecklist {
@@ -289,11 +291,13 @@ export async function listChecklists(): Promise<CleaningChecklist[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: gates } = await (supabase as any)
     .from("cleaning_item_ai_gates")
-    .select("item_id, min_value")
+    .select("item_id, kind, min_value")
     .eq("is_active", true);
+  const gateRows = (gates ?? []) as Array<{ item_id: string; kind: string; min_value: number | string | null }>;
   const gateMin = new Map<string, number>(
-    ((gates ?? []) as Array<{ item_id: string; min_value: number | string }>).map((g) => [g.item_id, Number(g.min_value)])
+    gateRows.filter((g) => g.kind === "meter_kwh").map((g) => [g.item_id, Number(g.min_value)])
   );
+  const acGates = new Set(gateRows.filter((g) => g.kind === "ac_off").map((g) => g.item_id));
   // Perubahan terakhir tiap SOP (terbaru dulu → entri pertama per SOP menang).
   const { data: revs } = await supabase
     .from("cleaning_checklist_revisions")
@@ -325,6 +329,7 @@ export async function listChecklists(): Promise<CleaningChecklist[]> {
         requires_photo: it.requires_photo,
         sort_order: it.sort_order,
         ai_gate_min: gateMin.get(it.id) ?? null,
+        ai_gate_ac_off: acGates.has(it.id),
         photos: (it.photos ?? [])
           .slice()
           .sort((a, b) => a.sort_order - b.sort_order)

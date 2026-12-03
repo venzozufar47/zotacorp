@@ -4,19 +4,19 @@
  * Modul biasa (bukan "use server"); I/O lewat client service-role milik pemanggil.
  *
  * Aturan keputusan:
- *  - jelas di bawah batas   → BLOKIR (`block` terisi; foto tidak disimpan)
+ * Jenis: `meter_kwh` (sisa token di bawah batas) dan `ac_off` (AC di foto masih menyala).
+ *  - jelas melanggar        → BLOKIR (`block` terisi; foto tidak disimpan)
  *  - tak terbaca / AI gagal → LOLOS, tapi ditandai `needsReview` (masuk antrean tinjauan manusia)
- *  - terbaca & ≥ batas      → lolos
+ *  - jelas memenuhi         → lolos
  */
 
+import { readAcState } from "@/lib/ai/ac-state";
 import { readMeterKwh } from "@/lib/ai/meter-reading";
 import type { createAdminClient } from "@/lib/actions/_supabase-admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export interface AiGate {
-  minKwh: number;
-}
+export type AiGate = { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" };
 
 export interface GateOutcome {
   /** Pesan untuk karyawan bila ditolak; null = lolos. */
@@ -33,12 +33,15 @@ export async function getAiGate(admin: Admin, itemId: string): Promise<AiGate | 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (admin as any)
     .from("cleaning_item_ai_gates")
-    .select("min_value")
+    .select("kind, min_value")
     .eq("item_id", itemId)
     .eq("is_active", true)
     .maybeSingle();
-  const min = data ? Number((data as { min_value: number | string }).min_value) : NaN;
-  return Number.isFinite(min) && min > 0 ? { minKwh: min } : null;
+  if (!data) return null;
+  const row = data as { kind: string; min_value: number | string | null };
+  if (row.kind === "ac_off") return { kind: "ac_off" };
+  const min = Number(row.min_value);
+  return Number.isFinite(min) && min > 0 ? { kind: "meter_kwh", minKwh: min } : null;
 }
 
 const MIME_BY_EXT: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
@@ -54,7 +57,21 @@ export async function runAiGate(admin: Admin, gate: AiGate, photoPath: string): 
   }
   const ext = photoPath.split(".").pop()?.toLowerCase() ?? "";
   const mime = blob.type?.startsWith("image/") ? blob.type : (MIME_BY_EXT[ext] ?? "image/jpeg");
-  const reading = await readMeterKwh(await blob.arrayBuffer(), mime);
+  const bytes = await blob.arrayBuffer();
+  if (gate.kind === "ac_off") {
+    const ac = await readAcState(bytes);
+    if (ac.status === "error") console.error("[ai-gate] AI gagal:", ac.error);
+    const status = ac.status === "on" || ac.status === "off" ? "ok" : ac.status;
+    return {
+      block:
+        ac.status === "on"
+          ? "AC di foto masih menyala. Matikan lewat remote, tunggu siripnya menutup dan lampunya padam, lalu foto ulang."
+          : null,
+      needsReview: status !== "ok",
+      patch: { ai_reading: null, ai_status: status, ai_checked_at: at },
+    };
+  }
+  const reading = await readMeterKwh(bytes, mime);
   if (reading.status === "ok") {
     if (reading.kwh < gate.minKwh) {
       return {

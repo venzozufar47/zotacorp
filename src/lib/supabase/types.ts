@@ -3267,7 +3267,7 @@ export type Database = {
           is_active: boolean
           item_id: string
           kind: string
-          min_value: number
+          min_value: number | null
           updated_at: string
           updated_by: string | null
         }
@@ -3276,7 +3276,7 @@ export type Database = {
           is_active?: boolean
           item_id: string
           kind?: string
-          min_value: number
+          min_value: number | null
           updated_at?: string
           updated_by?: string | null
         }
@@ -3285,7 +3285,7 @@ export type Database = {
           is_active?: boolean
           item_id?: string
           kind?: string
-          min_value?: number
+          min_value?: number | null
           updated_at?: string
           updated_by?: string | null
         }
