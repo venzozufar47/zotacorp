@@ -723,7 +723,15 @@ function AiGateRow({
           disabled={pending}
           className={addClass}
         >
-          + Gate AI: cek AC sudah mati
+          + Gate AI: AC mati (lampu padam)
+        </button>
+        <button
+          type="button"
+          onClick={() => save({ kind: "ac_off_louver" }, "Gate AI disimpan")}
+          disabled={pending}
+          className={addClass}
+        >
+          + Gate AI: AC mati (lampu padam, mulut menutup)
         </button>
       </div>
     );

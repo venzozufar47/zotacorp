@@ -66,12 +66,12 @@ export async function listAllChecklistRevisions(): Promise<RevisionRow[]> {
 }
 
 /**
- * Atur gate AI satu titik: `meter_kwh` menolak sisa token di bawah `minKwh`, `ac_off` menolak
- * foto AC yang masih menyala. `gate` null mematikan gate. Perubahan tercatat di riwayat checklist.
+ * Atur gate AI satu titik: `meter_kwh` menolak sisa token di bawah `minKwh`; `ac_off` dan
+ * `ac_off_louver` (mulut menutup saat mati) menolak foto AC yang masih menyala. `gate` null mematikan gate. Perubahan tercatat di riwayat checklist.
  */
 export async function setItemAiGate(input: {
   itemId: string;
-  gate: { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" } | null;
+  gate: { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" | "ac_off_louver" } | null;
 }): Promise<ActionResult> {
   const gate = await requireAdmin();
   if (!gate.ok) return { ok: false, error: gate.error };
@@ -106,7 +106,7 @@ export async function setItemAiGate(input: {
     item.checklist_id,
     gate.userId,
     `Titik "${clip(item.title)}": ` +
-      (kind == null ? "gate AI dimatikan" : kind === "ac_off" ? "gate AI cek AC mati" : `gate AI sisa token ≥ ${min} kWh`)
+      (kind == null ? "gate AI dimatikan" : kind !== "meter_kwh" ? "gate AI cek AC mati" : `gate AI sisa token ≥ ${min} kWh`)
   );
   revalidatePath("/admin/cleaning");
   return { ok: true };

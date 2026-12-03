@@ -4,7 +4,8 @@
  * Modul biasa (bukan "use server"); I/O lewat client service-role milik pemanggil.
  *
  * Aturan keputusan:
- * Jenis: `meter_kwh` (sisa token di bawah batas) dan `ac_off` (AC di foto masih menyala).
+ * Jenis: `meter_kwh` (sisa token di bawah batas), serta `ac_off` / `ac_off_louver` (AC di foto masih
+ * menyala; yang `_louver` untuk unit yang mulutnya menutup saat mati).
  *  - jelas melanggar        → BLOKIR (`block` terisi; foto tidak disimpan)
  *  - tak terbaca / AI gagal → LOLOS, tapi ditandai `needsReview` (masuk antrean tinjauan manusia)
  *  - jelas memenuhi         → lolos
@@ -16,7 +17,7 @@ import type { createAdminClient } from "@/lib/actions/_supabase-admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export type AiGate = { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" };
+export type AiGate = { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" | "ac_off_louver" };
 
 export interface GateOutcome {
   /** Pesan untuk karyawan bila ditolak; null = lolos. */
@@ -39,7 +40,7 @@ export async function getAiGate(admin: Admin, itemId: string): Promise<AiGate | 
     .maybeSingle();
   if (!data) return null;
   const row = data as { kind: string; min_value: number | string | null };
-  if (row.kind === "ac_off") return { kind: "ac_off" };
+  if (row.kind === "ac_off" || row.kind === "ac_off_louver") return { kind: row.kind };
   const min = Number(row.min_value);
   return Number.isFinite(min) && min > 0 ? { kind: "meter_kwh", minKwh: min } : null;
 }
@@ -58,14 +59,17 @@ export async function runAiGate(admin: Admin, gate: AiGate, photoPath: string): 
   const ext = photoPath.split(".").pop()?.toLowerCase() ?? "";
   const mime = blob.type?.startsWith("image/") ? blob.type : (MIME_BY_EXT[ext] ?? "image/jpeg");
   const bytes = await blob.arrayBuffer();
-  if (gate.kind === "ac_off") {
-    const ac = await readAcState(bytes, mime);
+  if (gate.kind !== "meter_kwh") {
+    const louverCloses = gate.kind === "ac_off_louver";
+    const ac = await readAcState(bytes, mime, louverCloses);
     if (ac.status === "error") console.error("[ai-gate] AI gagal:", ac.error);
     const status = ac.status === "on" || ac.status === "off" ? "ok" : ac.status;
     return {
       block:
         ac.status === "on"
-          ? "Lampu indikator AC di foto masih menyala. Matikan lewat remote sampai lampunya padam, lalu foto ulang."
+          ? louverCloses
+            ? "AC di foto masih menyala. Matikan lewat remote sampai mulutnya menutup dan angka suhunya hilang, lalu foto ulang."
+            : "Lampu indikator AC di foto masih menyala. Matikan lewat remote sampai lampunya padam, lalu foto ulang."
           : null,
       needsReview: status !== "ok",
       patch: { ai_reading: null, ai_status: status, ai_checked_at: at },

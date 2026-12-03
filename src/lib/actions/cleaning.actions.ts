@@ -297,7 +297,7 @@ export async function listChecklists(): Promise<CleaningChecklist[]> {
   const gateMin = new Map<string, number>(
     gateRows.filter((g) => g.kind === "meter_kwh").map((g) => [g.item_id, Number(g.min_value)])
   );
-  const acGates = new Set(gateRows.filter((g) => g.kind === "ac_off").map((g) => g.item_id));
+  const acGates = new Set(gateRows.filter((g) => g.kind.startsWith("ac_off")).map((g) => g.item_id));
   // Perubahan terakhir tiap SOP (terbaru dulu → entri pertama per SOP menang).
   const { data: revs } = await supabase
     .from("cleaning_checklist_revisions")

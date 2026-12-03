@@ -2,9 +2,10 @@
  * Menilai dari foto apakah unit AC dinding sudah mati, dengan Google Gemini. Modul biasa
  * (bukan "use server"). AI hanya MENGAMATI (enum); keputusan mati/menyala dibuat kode ini.
  *
- * Satu-satunya tanda adalah lampu indikator di sisi kanan badan AC: siripnya tetap terbuka saat mati.
+ * Tanda mati beda per unit: semua unit memadamkan lampu/angka suhu di badannya; sebagian unit juga
+ * menutup siripnya (`louverCloses`), sebagian tetap terbuka saat mati sehingga sirip tak dinilai.
  *
- * Hemat token: prompt pendek, tanpa "thinking", jawaban dua enum. Foto SENGAJA tidak dikecilkan:
+ * Hemat token: prompt pendek, tanpa "thinking", jawaban dua-tiga enum. Foto SENGAJA tidak dikecilkan:
  * pada contoh foto asli, titik lampunya hilang total di 384 px (AC menyala akan lolos).
  *
  * Env sama dengan meter-reading.ts: GOOGLE_GENAI_API_KEY (atau GEMINI_API_KEY), GEMINI_MODEL.
@@ -17,6 +18,8 @@ export interface AcObservation {
   /** close = unit cukup besar di foto untuk melihat lampunya. */
   unit?: "close" | "far" | "none";
   light?: "on" | "off" | "unclear";
+  /** Hanya diminta untuk unit yang siripnya menutup saat mati. */
+  louver?: "closed" | "open" | "unclear";
 }
 
 export type AcState =
@@ -25,22 +28,24 @@ export type AcState =
   | { status: "unreadable" }
   | { status: "error"; error: string };
 
-/** Murni: lampu terlihat menyala = "on" (juga dari jauh); "off" hanya bila AC-nya cukup dekat. */
-export function acStateFromObservation(obs: AcObservation): "on" | "off" | "unreadable" {
+/** Murni: satu tanda menyala = "on" (juga dari jauh); "off" butuh AC cukup dekat dan semua tanda mati. */
+export function acStateFromObservation(obs: AcObservation, louverCloses = false): "on" | "off" | "unreadable" {
   if (obs.unit !== "close" && obs.unit !== "far") return "unreadable";
-  if (obs.light === "on") return "on";
-  return obs.unit === "close" && obs.light === "off" ? "off" : "unreadable";
+  if (obs.light === "on" || (louverCloses && obs.louver === "open")) return "on";
+  const allOff = obs.light === "off" && (!louverCloses || obs.louver === "closed");
+  return obs.unit === "close" && allOff ? "off" : "unreadable";
 }
 
 // Pendek dengan sengaja: tiap token input dibayar di setiap foto.
-const PROMPT = `Wall AC indoor unit. unit: close=big enough to see its small lamps, far, none. light: indicator lamp on the AC body (right end). Ignore plug/socket lamps below it, ceiling lights, glare.`;
+const PROMPT = `Wall AC indoor unit. unit: close=big enough to see its small lamps, far, none. light: indicator lamp or temperature number on the AC body (right end). Ignore plug/socket lamps below it, ceiling lights, glare.`;
+const LOUVER_PROMPT = ` louver: bottom air flap.`;
 
 interface GeminiBody {
   candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   error?: { message?: string };
 }
 
-export async function readAcState(bytes: ArrayBuffer, mime: string): Promise<AcState> {
+export async function readAcState(bytes: ArrayBuffer, mime: string, louverCloses: boolean): Promise<AcState> {
   const key = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
   if (!key) return { status: "error", error: "GOOGLE_GENAI_API_KEY belum diatur" };
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -55,7 +60,7 @@ export async function readAcState(bytes: ArrayBuffer, mime: string): Promise<AcS
         contents: [
           {
             parts: [
-              { text: PROMPT },
+              { text: louverCloses ? PROMPT + LOUVER_PROMPT : PROMPT },
               { inline_data: { mime_type: mime, data: Buffer.from(bytes).toString("base64") } },
             ],
           },
@@ -71,8 +76,9 @@ export async function readAcState(bytes: ArrayBuffer, mime: string): Promise<AcS
             properties: {
               unit: { type: "STRING", enum: ["close", "far", "none"] },
               light: { type: "STRING", enum: ["on", "off", "unclear"] },
+              ...(louverCloses && { louver: { type: "STRING", enum: ["closed", "open", "unclear"] } }),
             },
-            required: ["unit", "light"],
+            required: louverCloses ? ["unit", "light", "louver"] : ["unit", "light"],
           },
         },
       }),
@@ -81,7 +87,7 @@ export async function readAcState(bytes: ArrayBuffer, mime: string): Promise<AcS
     if (!res.ok) return { status: "error", error: body.error?.message ?? `HTTP ${res.status}` };
     const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) return { status: "error", error: "Jawaban AI kosong" };
-    return { status: acStateFromObservation(JSON.parse(text) as AcObservation) };
+    return { status: acStateFromObservation(JSON.parse(text) as AcObservation, louverCloses) };
   } catch (e) {
     return { status: "error", error: e instanceof Error ? e.message : "AI gagal" };
   } finally {
