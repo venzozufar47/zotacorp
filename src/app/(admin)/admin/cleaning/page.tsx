@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
+import { ExternalLink } from "lucide-react";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -124,6 +125,28 @@ export default async function AdminCleaningPage({
       <PageHeader
         title="SOP"
         subtitle="Rutinitas berulang per cabang (kebersihan, buka/tutup toko, dst) — seberapa patuh dan tepat waktu. Beda dengan Tugas yang hanya sekali jalan. Penyusunan checklist, duty cabang, dan assignment ada di Pengaturan SOP."
+        // Tagihan Gemini tidak bisa dibaca lewat API key, jadi ditautkan ke konsol Google
+        // (perlu login akun pemilik key). Dipakai pemeriksa foto SOP dan selfie absen.
+        action={
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span>Tagihan AI</span>
+            {[
+              { href: "https://aistudio.google.com/billing", label: "Saldo" },
+              { href: "https://aistudio.google.com/spend", label: "Biaya" },
+            ].map((l) => (
+              <a
+                key={l.href}
+                href={l.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1 rounded-full border-2 border-foreground bg-card px-3 font-bold text-foreground hover:bg-muted"
+              >
+                {l.label}
+                <ExternalLink size={12} strokeWidth={2.5} aria-hidden />
+              </a>
+            ))}
+          </div>
+        }
       />
       {!reportRes.ok ? (
         <div className="rounded-2xl border border-destructive/40 bg-destructive/5 px-5 py-4 text-sm text-destructive">
