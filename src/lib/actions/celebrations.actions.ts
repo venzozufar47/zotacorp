@@ -493,7 +493,8 @@ export async function dispatchTodaysGreetings(): Promise<void> {
       .select("id, full_name, nickname, date_of_birth, birthday_last_greeted")
       .not("date_of_birth", "is", null)
       .neq("role", "investor")
-      .eq("is_active", true);
+      .eq("is_active", true)
+      .eq("is_test_account", false);
 
     for (const p of bCandidates ?? []) {
       if (!p.date_of_birth) continue;
@@ -537,7 +538,8 @@ export async function dispatchTodaysGreetings(): Promise<void> {
       )
       .not("first_day_of_work", "is", null)
       .neq("role", "investor")
-      .eq("is_active", true);
+      .eq("is_active", true)
+      .eq("is_test_account", false);
 
     for (const p of aCandidates ?? []) {
       if (!p.first_day_of_work) continue;

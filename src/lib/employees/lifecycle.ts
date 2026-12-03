@@ -67,6 +67,8 @@ export function parseIdDate(text: string | null | undefined): string | null {
 
 export interface EmployeeFacts {
   isAdmin: boolean;
+  /** Akun uji coba (profiles.is_test_account): tidak punya tindakan. */
+  isTestAccount?: boolean;
   isActive: boolean;
   isProbation: boolean;
   /** Hari pertama kerja (profiles.first_day_of_work), atau tanggal akun dibuat bila kosong. */
@@ -159,7 +161,7 @@ export function deriveStage(f: EmployeeFacts, now = new Date()): EmployeeStage {
 
 /** Tindakan yang masih terbuka untuk satu karyawan, urut dari yang paling mendesak. */
 export function deriveActions(f: EmployeeFacts, now = new Date()): EmployeeAction[] {
-  if (f.isAdmin) return [];
+  if (f.isAdmin || f.isTestAccount) return [];
   const out: EmployeeAction[] = [];
 
   if (!f.isActive) {

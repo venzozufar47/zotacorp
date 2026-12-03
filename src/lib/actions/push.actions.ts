@@ -235,6 +235,7 @@ export async function listPushExemptions(): Promise<PushExemptionRow[]> {
     .select("id, full_name, push_notification_exempt")
     .neq("role", "investor")
     .eq("is_active", true)
+    .eq("is_test_account", false)
     .order("full_name", { ascending: true });
   if (!profiles || profiles.length === 0) return [];
 

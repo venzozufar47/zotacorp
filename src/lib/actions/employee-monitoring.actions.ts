@@ -205,6 +205,7 @@ export async function listEmployeeMonitoring(): Promise<{
     )
     .neq("role", "admin")
     .eq("is_active", true)
+    .eq("is_test_account", false)
     .order("full_name");
   if (profErr) return { data: [], error: profErr.message };
 
@@ -496,6 +497,7 @@ async function findTodaysBirthdayCelebrants(): Promise<
     .neq("role", "admin")
     .neq("role", "investor")
     .eq("is_active", true)
+    .eq("is_test_account", false)
     .is("resigned_at", null)
     .eq("is_probation", false)
     .not("date_of_birth", "is", null);
@@ -552,6 +554,7 @@ async function findTodaysAnniversaryCelebrants(): Promise<
     .neq("role", "admin")
     .neq("role", "investor")
     .eq("is_active", true)
+    .eq("is_test_account", false)
     .is("resigned_at", null)
     .not("first_day_of_work", "is", null);
 
@@ -667,6 +670,7 @@ async function runCelebrationBroadcast(
     .neq("role", "admin")
     .neq("role", "investor")
     .eq("is_active", true)
+    .eq("is_test_account", false)
     .is("resigned_at", null);
 
   // Karyawan yang sudah ngucapin di dashboard untuk SALAH SATU celebrant

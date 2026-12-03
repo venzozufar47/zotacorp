@@ -21,6 +21,7 @@ export default async function AdminEvaluasi360Page() {
       .select("id, full_name, nickname, business_unit, job_role, is_probation")
       .eq("role", "employee")
       .eq("is_active", true)
+      .eq("is_test_account", false)
       .is("resigned_at", null)
       .order("full_name"),
   ]);

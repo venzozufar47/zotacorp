@@ -171,6 +171,7 @@ export async function loadRoster(opts?: { userId?: string }): Promise<RosterEntr
     const offId = latestOffByUser.get(p.id);
     const facts: EmployeeFacts = {
       isAdmin: p.role === "admin",
+      isTestAccount: p.is_test_account,
       isActive: p.is_active ?? true,
       isProbation: p.is_probation ?? false,
       joinedAt: p.first_day_of_work ?? p.created_at,

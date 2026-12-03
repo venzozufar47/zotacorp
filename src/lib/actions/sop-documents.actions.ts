@@ -36,7 +36,8 @@ async function activeHaengbocakeEmployeeIds(): Promise<string[]> {
     .from("profiles")
     .select("id")
     .eq("business_unit", "Haengbocake")
-    .eq("is_active", true);
+    .eq("is_active", true)
+    .eq("is_test_account", false);
   return (data ?? []).map((p: { id: string }) => p.id);
 }
 

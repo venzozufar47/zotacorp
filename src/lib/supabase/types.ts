@@ -8174,6 +8174,7 @@ export type Database = {
           place_of_birth: string | null
           pos_pin_hash: string | null
           position: string
+          is_test_account: boolean
           push_notification_exempt: boolean
           resigned_at: string | null
           resigned_by: string | null
@@ -8234,6 +8235,7 @@ export type Database = {
           place_of_birth?: string | null
           pos_pin_hash?: string | null
           position?: string
+          is_test_account?: boolean
           push_notification_exempt?: boolean
           resigned_at?: string | null
           resigned_by?: string | null
@@ -8294,6 +8296,7 @@ export type Database = {
           place_of_birth?: string | null
           pos_pin_hash?: string | null
           position?: string
+          is_test_account?: boolean
           push_notification_exempt?: boolean
           resigned_at?: string | null
           resigned_by?: string | null

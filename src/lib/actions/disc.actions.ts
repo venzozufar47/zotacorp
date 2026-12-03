@@ -195,6 +195,7 @@ export async function getDiscOverview(): Promise<{ rows: DiscOverviewRow[] }> {
       )
       .eq("role", "employee")
       .eq("is_active", true)
+      .eq("is_test_account", false)
       .is("resigned_at", null)
       .order("full_name"),
     supabase
