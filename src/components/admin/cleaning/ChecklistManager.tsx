@@ -695,7 +695,7 @@ function AiGateRow({
     return (
       <div className="mt-1.5 ml-[52px] flex flex-wrap items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-1.5 text-[11.5px]">
         <span className="font-semibold">Gate AI</span>
-        <span className="text-muted-foreground">foto ditolak bila AC masih menyala</span>
+        <span className="text-muted-foreground">foto ditolak bila tidak membuktikan AC sudah mati</span>
         <Button
           type="button"
           size="sm"

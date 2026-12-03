@@ -1,24 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { acStateFromObservation } from "./ac-state";
+import { acIssueFromObservation as issue, acRejectMessage } from "./ac-state";
 
-test("mati hanya bila AC terlihat dekat dan lampunya padam", () => {
-  assert.equal(acStateFromObservation({ unit: "close", light: "off" }), "off");
-});
-
-test("lampu menyala ditolak, juga dari jauh", () => {
-  assert.equal(acStateFromObservation({ unit: "close", light: "on" }), "on");
-  assert.equal(acStateFromObservation({ unit: "far", light: "on" }), "on");
-});
-
-test("terlalu jauh, tanpa AC, atau lampu tak jelas tidak dianggap mati", () => {
-  assert.equal(acStateFromObservation({ unit: "far", light: "off" }), "unreadable");
-  assert.equal(acStateFromObservation({ unit: "none", light: "on" }), "unreadable");
-  assert.equal(acStateFromObservation({ unit: "close", light: "unclear" }), "unreadable");
+test("unit lampu saja: mati hanya bila dekat dan lampu padam", () => {
+  assert.equal(issue({ unit: "close", light: "off" }), null);
+  assert.equal(issue({ unit: "close", light: "on" }), "light_on");
+  assert.equal(issue({ unit: "far", light: "on" }), "light_on");
+  assert.equal(issue({ unit: "far", light: "off" }), "too_far");
+  assert.equal(issue({ unit: "none", light: "on" }), "no_ac");
+  assert.equal(issue({ unit: "close", light: "unclear" }), "light_unclear");
 });
 
 test("unit yang mulutnya menutup: mulut harus tertutup juga", () => {
-  assert.equal(acStateFromObservation({ unit: "close", light: "off", louver: "closed" }, true), "off");
-  assert.equal(acStateFromObservation({ unit: "close", light: "off", louver: "open" }, true), "on");
-  assert.equal(acStateFromObservation({ unit: "close", light: "off", louver: "unclear" }, true), "unreadable");
+  assert.equal(issue({ unit: "close", light: "off", louver: "closed" }, true), null);
+  assert.equal(issue({ unit: "close", light: "on", louver: "open" }, true), "still_on");
+  assert.equal(issue({ unit: "close", light: "off", louver: "open" }, true), "louver_open");
+  assert.equal(issue({ unit: "close", light: "off", louver: "unclear" }, true), "louver_unclear");
+});
+
+test("pesan menyebut tanda yang sesuai unitnya", () => {
+  assert.match(acRejectMessage("light_on"), /Lampu di sisi kanan/);
+  assert.match(acRejectMessage("light_on", true), /Angka suhu/);
 });

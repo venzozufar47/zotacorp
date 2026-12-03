@@ -22,18 +22,59 @@ export interface AcObservation {
   louver?: "closed" | "open" | "unclear";
 }
 
+export type AcIssue =
+  | "no_ac"
+  | "too_far"
+  | "still_on"
+  | "light_on"
+  | "louver_open"
+  | "light_unclear"
+  | "louver_unclear";
+
+/** `reject.message` ditampilkan ke karyawan; "error" = gangguan AI, bukan salah foto. */
 export type AcState =
   | { status: "off" }
-  | { status: "on" }
-  | { status: "unreadable" }
+  | { status: "reject"; issue: AcIssue; message: string }
   | { status: "error"; error: string };
 
-/** Murni: satu tanda menyala = "on" (juga dari jauh); "off" butuh AC cukup dekat dan semua tanda mati. */
-export function acStateFromObservation(obs: AcObservation, louverCloses = false): "on" | "off" | "unreadable" {
-  if (obs.unit !== "close" && obs.unit !== "far") return "unreadable";
-  if (obs.light === "on" || (louverCloses && obs.louver === "open")) return "on";
-  const allOff = obs.light === "off" && (!louverCloses || obs.louver === "closed");
-  return obs.unit === "close" && allOff ? "off" : "unreadable";
+/**
+ * Murni: null = terbukti mati. Selain itu satu alasan penolakan — tanda menyala didahulukan dari
+ * soal mutu foto (juga dari jauh); "mati" butuh AC cukup dekat dan semua tanda terlihat mati.
+ */
+export function acIssueFromObservation(obs: AcObservation, louverCloses = false): AcIssue | null {
+  if (obs.unit !== "close" && obs.unit !== "far") return "no_ac";
+  const lit = obs.light === "on";
+  const open = louverCloses && obs.louver === "open";
+  if (lit && open) return "still_on";
+  if (lit) return "light_on";
+  if (open) return "louver_open";
+  if (obs.unit === "far") return "too_far";
+  if (obs.light !== "off") return "light_unclear";
+  if (louverCloses && obs.louver !== "closed") return "louver_unclear";
+  return null;
+}
+
+/** Murni: kalimat penolakan. Unit yang mulutnya menutup menampilkan angka suhu, yang lain hanya lampu. */
+export function acRejectMessage(issue: AcIssue, louverCloses = false): string {
+  const sign = louverCloses ? "angka suhu" : "lampu";
+  const offWhen = louverCloses ? "mulutnya menutup dan angka suhunya hilang" : "lampunya padam";
+  const retry = `Matikan lewat remote sampai ${offWhen}, lalu foto ulang.`;
+  switch (issue) {
+    case "no_ac":
+      return "AC tidak terlihat di foto. Foto unit AC-nya langsung, dari dekat.";
+    case "too_far":
+      return "AC terlalu jauh di foto. Dekati atau zoom sampai AC memenuhi lebar foto, lalu foto ulang.";
+    case "still_on":
+      return `AC masih menyala: mulutnya masih terbuka dan angka suhunya masih tampil. ${retry}`;
+    case "light_on":
+      return `${louverCloses ? "Angka suhu di AC masih tampil" : "Lampu di sisi kanan AC masih menyala"}, artinya AC masih hidup. ${retry}`;
+    case "louver_open":
+      return `Mulut AC masih terbuka. ${retry}`;
+    case "light_unclear":
+      return `Sisi kanan AC tidak jelas, jadi ${sign}nya tidak bisa dicek. Pastikan sisi kanan tidak terhalang, buram, atau silau, lalu foto ulang.`;
+    case "louver_unclear":
+      return "Mulut AC tidak terlihat jelas. Foto dari posisi yang memperlihatkan bagian bawah AC, lalu foto ulang.";
+  }
 }
 
 // Pendek dengan sengaja: tiap token input dibayar di setiap foto.
@@ -87,7 +128,9 @@ export async function readAcState(bytes: ArrayBuffer, mime: string, louverCloses
     if (!res.ok) return { status: "error", error: body.error?.message ?? `HTTP ${res.status}` };
     const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) return { status: "error", error: "Jawaban AI kosong" };
-    return { status: acStateFromObservation(JSON.parse(text) as AcObservation, louverCloses) };
+    const issue = acIssueFromObservation(JSON.parse(text) as AcObservation, louverCloses);
+    if (!issue) return { status: "off" };
+    return { status: "reject", issue, message: acRejectMessage(issue, louverCloses) };
   } catch (e) {
     return { status: "error", error: e instanceof Error ? e.message : "AI gagal" };
   } finally {

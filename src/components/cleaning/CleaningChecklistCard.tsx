@@ -270,7 +270,8 @@ export function CleaningChecklistCard({ initial }: Props) {
         longitude: coords.lng,
       });
       if ("error" in res) {
-        toast.error(res.error);
+        // Alasan penolakan gate AI cukup panjang: beri waktu membacanya.
+        toast.error(res.error, { duration: 10_000 });
         // Foto sudah ter-upload tapi penyimpanan checklist gagal → hapus
         // lagi supaya tidak jadi file yatim di storage (best-effort).
         void supabase.storage.from("cleaning-photos").remove([path]);
