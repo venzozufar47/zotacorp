@@ -8,7 +8,7 @@ import { PocketTransferButton } from "./PocketTransferButton";
 
 /**
  * Posisi kas petugas dalam satu baris: uang pengadaan, laci kasir, dan saldo belanja online.
- * Rincian, riwayat tambah saldo, dan tombol "Tambah saldo" terbuka saat baris diketuk. Terbuka
+ * Rincian, riwayat tambah saldo, tombol "Tambah saldo" dan "Pindah uang" terbuka saat baris diketuk. Terbuka
  * otomatis bila ada saldo negatif.
  */
 export function CashStrip({ position, wallet }: { position: CashPosition; wallet: ShopeeWallet | null }) {
@@ -33,7 +33,7 @@ export function CashStrip({ position, wallet }: { position: CashPosition; wallet
             </span>
           ))}
         </span>
-        <span className="mt-1 block text-center text-[11px] text-muted-foreground group-open:hidden">Ketuk untuk rincian dan tambah saldo</span>
+        <span className="mt-1 block text-center text-[11px] text-muted-foreground group-open:hidden">Ketuk untuk rincian, tambah saldo, dan pindah uang</span>
       </summary>
       <div className="space-y-3 border-t border-border p-3">
         <ul className="space-y-1.5 text-xs text-muted-foreground">
