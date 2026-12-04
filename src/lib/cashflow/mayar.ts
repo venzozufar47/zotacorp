@@ -114,10 +114,19 @@ export async function fetchMayarTransactions(
     url.searchParams.set("limit", "50"); // maksimum yang dizinkan Mayar
     if (cursor) url.searchParams.set("startingAfter", cursor);
 
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      cache: "no-store",
-    });
+    // Mayar membatasi 50 request per menit, sedangkan riwayat penuh sudah
+    // lebih dari 50 halaman: tunggu jendela berikutnya, ulangi halaman ini.
+    let res: Response;
+    for (let attempt = 0; ; attempt++) {
+      res = await fetch(url, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: "no-store",
+      });
+      if (res.status !== 429 || attempt >= 3) break;
+      const reset =
+        Number(res.headers.get("ratelimit-reset") ?? res.headers.get("retry-after")) || 60;
+      await new Promise((r) => setTimeout(r, (Math.min(reset, 60) + 1) * 1000));
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new Error(

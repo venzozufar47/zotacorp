@@ -16,7 +16,8 @@
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// Menunggu batas 50 request/menit Mayar butuh lebih dari 60 detik.
+export const maxDuration = 300;
 
 import { NextResponse } from "next/server";
 import { createClient as createServiceClient } from "@/lib/supabase/factory";
