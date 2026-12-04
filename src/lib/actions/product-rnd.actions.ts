@@ -262,6 +262,7 @@ export async function recordExperiment(input: {
 export async function uploadExperimentPhoto(formData: FormData): Promise<ActionResult<{ path: string }>> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
+  if (!(await canParticipate())) return { ok: false, error: "Forbidden" };
   const experimentId = formData.get("experimentId");
   const file = formData.get("file");
   if (typeof experimentId !== "string" || !experimentId) return { ok: false, error: "experimentId wajib" };

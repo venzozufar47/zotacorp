@@ -107,7 +107,12 @@ export async function getAccountSummaries(
         id,
         bank === "cash" ? POS_QRIS_CATEGORY : undefined
       ).catch(() => ({ balance: 0, minDate: null, maxDate: null }));
-      if (bank === "mayar") {
+      // `bank` comes from the client and the adjustment below bypasses RLS, so
+      // only compute it for an account this session can actually read.
+      const visibleMayar =
+        bank === "mayar" &&
+        (await supabase.from("bank_accounts").select("bank").eq("id", id).maybeSingle()).data?.bank === "mayar";
+      if (visibleMayar) {
         // Ledger Mayar hanya naik; kurangi yang sudah dicairkan + biayanya.
         try {
           const adj = await getMayarWithdrawalAdjustment(createAdminClient(), id);

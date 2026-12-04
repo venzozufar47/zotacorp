@@ -1,5 +1,6 @@
 "use server";
 
+import { requireActiveUser } from "@/lib/actions/_gates";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
@@ -119,7 +120,7 @@ function hydrate(rows: any[], names: Map<string, string>): LeaveRequestView[] {
 /** Rekan aktif BU Haengbocake (selain diri sendiri) — opsi dropdown tukar shift / pengganti. */
 export async function listHaengbocakeColleagues(): Promise<ColleagueOption[]> {
   const user = await getCurrentUser();
-  if (!user) return [];
+  if (!user || !(await requireActiveUser()).ok) return [];
   const { data } = await createAdminClient()
     .from("profiles")
     .select("id, full_name")

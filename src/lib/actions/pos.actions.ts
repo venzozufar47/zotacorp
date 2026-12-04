@@ -5,7 +5,7 @@ import { createClient as createAdminClient } from "@/lib/supabase/factory";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import type { Database } from "@/lib/supabase/types";
-import {
+import { requireActiveUser,
   requireAdmin,
   requireAdminOrPosAssignee,
   type ActionResult,
@@ -1817,8 +1817,7 @@ export async function findPosAccount(
 export async function findPosAccountForInsights(
   branch: string
 ): Promise<PosAccountRef | null> {
-  const user = await getCurrentUser();
-  if (!user) return null;
+  if (!(await requireActiveUser()).ok) return null;
   const adminDb = createAdminClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!

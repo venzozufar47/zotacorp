@@ -95,6 +95,7 @@ test("lembur: log absensi gagal ditulis → permintaan kembali pending", async (
 function leaveActions(db: FakeDb, actor: string, pushes: string[]) {
   return load("src/lib/actions/leave-requests.actions.ts", {
     ...common(db, actor, pushes),
+    "@/lib/actions/_gates": { requireActiveUser: async () => ({ ok: true, userId: actor }) },
     "@/lib/leave/constants": { LEAVE_KIND_LABEL: { sakit: "Izin sakit", izin_telat: "Izin masuk terlambat" } },
     "@/lib/leave/notify-leaders": {
       notifyLeaders: async (_uid: string, make: (n: string) => { title: string }) => void pushes.push("kepala:" + make("Ani").title),

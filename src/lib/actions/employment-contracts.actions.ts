@@ -1141,6 +1141,8 @@ export async function signEmploymentContract(input: {
   // dan ada versi baru (update). Tolak bila sudah TTD versi terbaru / tidak aktif.
   if (!contractNeedsSignature(c))
     return { ok: false, error: "Kontrak sudah ditandatangani / tidak aktif" };
+  if (!input.signaturePath.startsWith(`${input.contractId}/employee-signature-`))
+    return { ok: false, error: "Tanda tangan tidak valid" };
   const currentVersion = c.version ?? 1;
 
   // Foto KTP wajib. Path harus milik kontrak ini (hasil upload kind=ktp).

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
-import { requireAdmin } from "./_gates";
+import { requireActiveUser, requireAdmin } from "./_gates";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
 
@@ -90,6 +90,8 @@ export async function submitGrievance(
 ): Promise<ActionResult<{ id: string; tier: number }>> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Not signed in" };
+  const active = await requireActiveUser();
+  if (!active.ok) return { ok: false, error: active.error };
   if (!input.description.trim()) return { ok: false, error: "Ceritakan kejadiannya dulu" };
 
   const reportedAbout = input.reportedAboutUserId || null;
@@ -379,7 +381,7 @@ export async function decideGrievance(input: { id: string; decision: string }): 
  *  dilaporkan" dan pemilihan trusted contact admin. */
 export async function listEmployeesForGrievance(): Promise<{ id: string; name: string }[]> {
   const user = await getCurrentUser();
-  if (!user) return [];
+  if (!user || !(await requireActiveUser()).ok) return [];
   const { data } = await createAdminClient()
     .from("profiles")
     .select("id, full_name")

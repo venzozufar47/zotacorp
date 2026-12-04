@@ -1,11 +1,11 @@
 "use server";
 
+import { requireActiveUser } from "@/lib/actions/_gates";
 import { createAdminClient as adminClient } from "./_supabase-admin";
 import { createClient } from "@/lib/supabase/server";
 import { listMyReportIds } from "./late-proof-queue.actions";
 import {
   getCurrentRole,
-  getCurrentUser,
   getCachedAttendanceSettings,
 } from "@/lib/supabase/cached";
 import { canViewRevenueDashboard } from "@/lib/revenue-dashboard/access";
@@ -706,8 +706,7 @@ export async function getRevenueSummaryForHome(): Promise<RevenueSummary> {
  * checkedInAt, checkedOut — tidak ada PII sensitif.
  */
 export async function getFloorToday(): Promise<ClockedInEmployee[]> {
-  const user = await getCurrentUser();
-  if (!user) return [];
+  if (!(await requireActiveUser()).ok) return [];
 
   const supabase = adminClient();
   const settings = await getCachedAttendanceSettings();
