@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateFeedback } from "./validate.ts";
 import { computeFeedbackStats, targetDays } from "./stats.ts";
+import { feedbackDailyTargetFor } from "./constants.ts";
 import { DEFAULT_THRESHOLDS } from "../scorecard/thresholds.ts";
 
 const ok = { visitType: "first", rating: 5, aspects: ["kebersihan"], comment: "", productWish: "" };
@@ -49,7 +50,7 @@ test("hari target hanya hari kerja, dan tidak menghitung hari sebelum feedback p
 
 test("hijau turun ke kuning bila jumlah di bawah target; merah tidak karena jumlah", () => {
   const t = DEFAULT_THRESHOLDS; // hijau >= 4,5; kuning >= 4
-  const many = Array(50).fill(5);
+  const many = Array(30).fill(5); // 3 per hari x 10 hari
   assert.equal(computeFeedbackStats(many, 10, t).band, "green");
   assert.equal(computeFeedbackStats(many, 11, t).band, "yellow");
   assert.equal(computeFeedbackStats([4.2, 4.2], 10, t).band, "yellow");
@@ -57,6 +58,11 @@ test("hijau turun ke kuning bila jumlah di bawah target; merah tidak karena juml
   const empty = computeFeedbackStats([], 10, t);
   assert.equal(empty.band, null);
   assert.equal(empty.average, null);
+});
+
+test("target 3 per hari berlaku mulai Desember 2026", () => {
+  assert.equal(feedbackDailyTargetFor("2026-11-30"), 5);
+  assert.equal(feedbackDailyTargetFor("2026-12-01"), 3);
 });
 
 test("urutan acak: semua tombol tepat sekali, 'sudah bagus semua' terakhir", async () => {

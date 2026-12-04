@@ -24,7 +24,7 @@ import { SCORECARD_START } from "@/lib/scorecard/start-dates";
 import { earlyWorkday, metricWindowName, metricWindowStart } from "@/lib/scorecard/month-window";
 import { loadFeedbackWindow } from "@/lib/feedback/store";
 import { computeFeedbackStats, targetDays } from "@/lib/feedback/stats";
-import { FEEDBACK_DAILY_TARGET, FEEDBACK_WINDOW_DAYS } from "@/lib/feedback/constants";
+import { feedbackDailyTargetFor, FEEDBACK_WINDOW_DAYS } from "@/lib/feedback/constants";
 
 /**
  * Scorecard Cabang (PRD-2) — 4 angka cabang (Dokumen 4 §6 / Rencana Tim
@@ -260,7 +260,7 @@ export async function computeMetricsAsOf(
       : loadFeedbackWindow(createAdminClient(), branch, clamp(fbStart), asOf).catch(() => null),
   ]);
   const fb = fbWindow
-    ? computeFeedbackStats(fbWindow.ratings, targetDays(fbWindow.firstDate, asOf, fbDays), th)
+    ? computeFeedbackStats(fbWindow.ratings, targetDays(fbWindow.firstDate, asOf, fbDays), th, feedbackDailyTargetFor(asOf))
     : null;
 
   // Rentang target feedback ditulis dengan tanggal, supaya tidak terbaca sebagai target sebulan atau target harian.
@@ -324,7 +324,7 @@ export async function computeMetricsAsOf(
     },
     {
       // Rata-rata bintang feedback customer pada jendela di atas. Warna dari ambang bintang; hijau turun ke kuning bila jumlah
-      // feedback di bawah target (5 per hari kerja). Belum ada feedback = "Diukur" (netral, tidak memengaruhi poin).
+      // feedback di bawah target (lihat `feedbackDailyTargetFor`). Belum ada feedback = "Diukur" (netral, tidak memengaruhi poin).
       key: "feedback",
       label: "Rata-rata feedback customer",
       value: fb?.average ?? 0,
@@ -336,7 +336,7 @@ export async function computeMetricsAsOf(
           }`
         : undefined,
       ranges: feedbackRanges(th),
-      rangesNote: `Hijau: minimal ${FEEDBACK_DAILY_TARGET} feedback/hari kerja (tanpa Minggu dan tanggal merah).`,
+      rangesNote: `Hijau: minimal ${feedbackDailyTargetFor(asOf)} feedback/hari kerja (tanpa Minggu dan tanggal merah).`,
     },
   ];
 }

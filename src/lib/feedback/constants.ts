@@ -48,6 +48,8 @@ export const COMMENT_MAX = 500;
 export const WISH_MAX = 200;
 
 /** Target jumlah feedback masuk per hari per cabang (kartu POS dan penentu warna kartu scorecard). */
-export const FEEDBACK_DAILY_TARGET = 5;
+export const FEEDBACK_DAILY_TARGET = 3;
+/** Target 3 per hari berlaku mulai tanggal ini; bulan sebelumnya tetap dinilai dengan 5 supaya hasilnya tidak berubah. */
+export const feedbackDailyTargetFor = (asOf: string) => (asOf >= "2026-12-01" ? FEEDBACK_DAILY_TARGET : 5);
 /** Jendela scorecard: rata-rata bintang dan jumlah feedback 30 hari terakhir. */
 export const FEEDBACK_WINDOW_DAYS = 30;
