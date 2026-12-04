@@ -9,6 +9,10 @@ import { jakartaDateString } from "@/lib/utils/jakarta";
 import { loadBrandProcurement, loadOpnameHistory, type ProcurementRow } from "./rows";
 import {
   CYCLE_COUNT_BRANDS,
+  DAILY_BUDGET,
+  SESSION_BUDGET,
+  SESSION_START,
+  opnameSession,
   buildTodayPlan,
   classifyAbc,
   isNewMaterial,
@@ -43,6 +47,8 @@ export interface CountPlan {
   minutesLeft: number;
   /** Hari ini bukan hari kerja petugas yang meminta: opname dimatikan (daftar kosong). */
   offDay?: boolean;
+  /** Hari ini di luar jadwal 3 hari sekali (daftar kosong): tanggal sesi berikutnya. */
+  nextDate?: string;
   /** 1 = opname awal (masih ada bahan aktif yang belum pernah dihitung; daftar harian ditahan), 2 = siklus ABC rutin. */
   phase: 1 | 2;
   /** Kemajuan opname awal: bahan aktif yang sudah pernah dihitung dari seluruhnya. */
@@ -59,6 +65,18 @@ interface FrozenItem {
   provisional: boolean;
 }
 
+/** Gabungan hari kerja petugas pengadaan cabang (owner/admin tidak ikut menentukan). Tanpa petugas: Senin–Sabtu. */
+async function brandWorkdays(supabase: DB, businessUnit: string): Promise<number> {
+  const { data: assigned } = await supabase
+    .from("procurement_assignments")
+    .select("user_id")
+    .eq("business_unit", businessUnit);
+  const ids = (assigned ?? []).map((a) => a.user_id);
+  if (ids.length === 0) return 126;
+  const { data } = await supabase.from("profiles").select("role, workdays").in("id", ids);
+  return (data ?? []).filter((p) => p.role !== "admin").reduce((mask, p) => mask | (p.workdays ?? 126), 0) || 126;
+}
+
 const PLAN_TABLE = "procurement_count_plans" as never;
 
 async function readFrozenPlan(supabase: DB, businessUnit: string, planDate: string): Promise<FrozenItem[] | null> {
@@ -73,6 +91,7 @@ async function readFrozenPlan(supabase: DB, businessUnit: string, planDate: stri
 }
 
 /**
+ * Daftar hanya ada di hari sesi (3 hari sekali, lihat `opnameSession`); di luar itu kosong berisi `nextDate`.
  * Daftar "Opname hari ini" DIBEKUKAN per cabang per tanggal Jakarta: dibuat sekali saat pertama dihitung (halaman
  * dibuka atau pengingat jam 14.00) lalu dipakai sepanjang hari. Perubahan stok, pemakaian, kelas ABC, atau bahan baru
  * tidak mengubah daftar sampai besok; yang berubah hanya tanda "sudah dihitung" (dibaca hidup dari opname hari itu).
@@ -89,10 +108,13 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
   };
   if (!isCycleCountBrand(businessUnit)) return empty;
 
+  const today = jakartaDateString(now);
+  const session = opnameSession(today, await brandWorkdays(supabase, businessUnit));
+  if (!session.isSessionDay) return { ...empty, enabled: true, nextDate: session.nextDate };
+
   const { rows, usage } = await loadBrandProcurement(supabase, { businessUnit });
   if (rows.length === 0) return { ...empty, enabled: true };
 
-  const today = jakartaDateString(now);
   const history = await loadOpnameHistory(supabase, businessUnit);
   const opnames = history.opnames;
   const opById = new Map(opnames.map((o) => [o.id, o]));
@@ -217,7 +239,7 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
       };
     });
 
-    const built = buildTodayPlan(materials, now.getTime());
+    const built = buildTodayPlan(materials, now.getTime(), today < SESSION_START ? DAILY_BUDGET : SESSION_BUDGET);
     const clsOf = new Map(materials.map((m) => [m.id, m]));
     const toStore: FrozenItem[] = built.map((p) => ({
       id: p.id,

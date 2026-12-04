@@ -50,7 +50,7 @@ export default async function OpnameBahanPage({
     );
   }
 
-  // Cabang dengan ritme harian: tampilkan daftar "Opname hari ini"; ?semua=1 membuka semua bahan.
+  // Cabang dengan opname terjadwal: tampilkan daftar "Opname hari ini"; ?semua=1 membuka semua bahan.
   const planRes = semua ? null : await getTodayCountPlan(activeBrand);
   const plan = planRes && planRes.ok && planRes.data?.enabled ? planRes.data : null;
   const res = plan ? null : await startMaterialOpname(activeBrand);
@@ -60,6 +60,15 @@ export default async function OpnameBahanPage({
     : undefined;
   const allHref = `/pengadaan/opname?bu=${encodeURIComponent(activeBrand)}&semua=1`;
   const todayHref = `/pengadaan/opname?bu=${encodeURIComponent(activeBrand)}`;
+  // Tanggal sesi berikutnya bila hari ini di luar jadwal.
+  const nextLabel = plan?.nextDate
+    ? new Date(`${plan.nextDate}T00:00:00Z`).toLocaleDateString("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: "UTC",
+      })
+    : null;
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
@@ -76,7 +85,9 @@ export default async function OpnameBahanPage({
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
             {activeBrand} —{" "}
-            {plan
+            {nextLabel
+              ? "opname 3 hari sekali"
+              : plan
               ? plan.phase === 1
                 ? `opname awal, ${plan.total - plan.doneCount} bahan belum dihitung · ±${plan.minutesLeft} menit`
                 : `hari ini ${plan.total} bahan · ±${plan.minutesLeft} menit lagi`
@@ -95,7 +106,9 @@ export default async function OpnameBahanPage({
 
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {plan
+          {nextLabel
+            ? `Hari ini tidak ada jadwal opname. Berikutnya: ${nextLabel}.`
+            : plan
             ? "Tidak ada bahan yang perlu dihitung hari ini."
             : res && !res.ok
               ? res.error
@@ -110,12 +123,12 @@ export default async function OpnameBahanPage({
           meta={meta}
           progressNote={
             plan && plan.phase === 1
-              ? `Opname awal ${plan.onboarding.counted}/${plan.onboarding.total} bahan · daftar harian aktif setelah semua bahan pernah dihitung`
+              ? `Opname awal ${plan.onboarding.counted}/${plan.onboarding.total} bahan · daftar rutin aktif setelah semua bahan pernah dihitung`
               : undefined
           }
         />
       )}
-      {plan && plan.phase === 2 && rows.length > 0 && (
+      {plan && (nextLabel || (plan.phase === 2 && rows.length > 0)) && (
         <p className="text-center text-xs">
           <Link href={allHref} className="font-semibold text-primary hover:underline">
             Pilih sendiri dari semua bahan →

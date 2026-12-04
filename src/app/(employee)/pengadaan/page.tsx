@@ -303,7 +303,7 @@ async function RiwayatTab({
   );
 }
 
-/** Pengingat opname harian (hanya cabang yang sudah memakai ritme harian). */
+/** Pengingat opname di hari jadwal (hanya cabang yang memakai opname terjadwal). */
 async function OpnameReminder({ brand }: { brand: string }) {
   const res = await getTodayCountPlan(brand);
   if (!res.ok || !res.data) return null;
