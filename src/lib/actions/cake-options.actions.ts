@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
-import { requireAdmin, type ActionResult } from "./_gates";
+import { requireActiveUser, requireAdmin, type ActionResult } from "./_gates";
 import {
   branchPriceCol,
   type CakeBaseDiameterPrice,
@@ -44,6 +44,8 @@ export interface CakeOptionInput {
 export async function listCakeOptions(): Promise<
   ActionResult<CakeOptionsByKind>
 > {
+  const gate = await requireActiveUser();
+  if (!gate.ok) return { ok: false, error: gate.error };
   const supabase = adminClient();
   const { data, error } = await supabase
     .from("cake_options" as never)
@@ -185,6 +187,8 @@ export async function deleteCakeOption(id: string): Promise<ActionResult> {
 export async function listCakeDiameterOptions(opts?: {
   activeOnly?: boolean;
 }): Promise<ActionResult<CakeDiameterOption[]>> {
+  const gate = await requireActiveUser();
+  if (!gate.ok) return { ok: false, error: gate.error };
   const supabase = adminClient();
   let q = supabase
     .from("cake_diameter_options" as never)
@@ -275,6 +279,8 @@ export async function deleteCakeDiameter(id: string): Promise<ActionResult> {
 export async function listCakeBasePrices(): Promise<
   ActionResult<CakeBaseDiameterPrice[]>
 > {
+  const gate = await requireActiveUser();
+  if (!gate.ok) return { ok: false, error: gate.error };
   const supabase = adminClient();
   const { data, error } = await supabase
     .from("cake_base_diameter_prices" as never)
@@ -389,6 +395,8 @@ export async function setCakeBasePricesBulk(
 export async function listCakeDiyPrices(): Promise<
   ActionResult<CakeDiyDiameterPrice[]>
 > {
+  const gate = await requireActiveUser();
+  if (!gate.ok) return { ok: false, error: gate.error };
   const supabase = adminClient();
   const { data, error } = await supabase
     .from("cake_diy_diameter_prices" as never)

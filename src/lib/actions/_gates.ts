@@ -2,7 +2,11 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
+import {
+  getCurrentUser,
+  getCurrentRole,
+  getCurrentProfile,
+} from "@/lib/supabase/cached";
 import {
   CAKE_BRANCH_LABELS,
   type CakeBranch,
@@ -16,6 +20,15 @@ import { isMetaAdsViewer } from "@/lib/meta-ads/access";
 export type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
+
+/** Akun login dengan profil aktif (peran apa pun). Untuk data internal yang boleh dibaca semua staf. */
+export async function requireActiveUser(): Promise<
+  { ok: true; userId: string } | { ok: false; error: string }
+> {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_active) return { ok: false, error: "Not signed in" };
+  return { ok: true, userId: profile.id };
+}
 
 export async function requireAdmin(): Promise<
   { ok: true; userId: string } | { ok: false; error: string }

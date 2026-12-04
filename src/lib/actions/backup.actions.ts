@@ -1,5 +1,7 @@
 "use server";
 
+import { headers } from "next/headers";
+import { checkCronAuth } from "@/lib/utils/cron-auth";
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
 import { requireAdmin, type ActionResult } from "./_gates";
@@ -221,6 +223,8 @@ export async function runBackupNow(): Promise<
 export async function runBackupCron(): Promise<
   ActionResult<{ runId: string; fileName: string }>
 > {
+  if (checkCronAuth(new Request("http://cron", { headers: await headers() })))
+    throw new Error("Forbidden");
   const supabase = adminClient();
   const t0 = Date.now();
 
@@ -443,6 +447,8 @@ export async function dueForCron(): Promise<{
   due: boolean;
   reason: string;
 }> {
+  if (checkCronAuth(new Request("http://cron", { headers: await headers() })))
+    throw new Error("Forbidden");
   const supabase = adminClient();
   const { data: setRow } = await supabase
     .from("backup_settings" as never)

@@ -1,13 +1,9 @@
 "use server";
 
+import { getMyCakeAccess } from "@/lib/cake-orders/access";
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
-import {
-  requireCakeOrderAccess,
-  requireCakeProductionAccess,
-  requireCakeProductionRole,
-  type ActionResult,
-} from "./_gates";
+import { requireAdminOrCakeFinanceAdmin, requireActiveUser, requireCakeOrderAccess, requireCakeProductionAccess, requireCakeProductionRole, type ActionResult } from "./_gates";
 import { maybeCloseSlipForOrder } from "./cake-slips.actions";
 import { getCurrentRole, getCurrentUser } from "@/lib/supabase/cached";
 import { createClient as createServerClient } from "@/lib/supabase/server";
@@ -1356,6 +1352,15 @@ export async function setOrderProductionStatus(
 export async function listCakeOrderPayments(
   orderId: string
 ): Promise<ActionResult<CakeOrderPayment[]>> {
+  const gate = await requireActiveUser();
+  if (!gate.ok) return { ok: false, error: gate.error };
+  const access = await getMyCakeAccess();
+  if (
+    !access.hasOrders &&
+    !access.hasProduction &&
+    !(await requireAdminOrCakeFinanceAdmin()).ok
+  )
+    return { ok: false, error: "Forbidden" };
   const supabase = adminClient();
   const { data, error } = await supabase
     .from("cake_order_payments" as never)

@@ -1,5 +1,6 @@
 "use server";
 
+import { getCurrentRole } from "@/lib/supabase/cached";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
@@ -86,6 +87,7 @@ function mapConfig(r: any, branch: string): DividendBranchConfig {
 export async function listDividendRecipients(
   branch: string
 ): Promise<DividendRecipient[]> {
+  if (!(await requireAdmin()).ok) return [];
   const supabase = adminClient() as any;
   const { data } = await supabase
     .from("yeobo_dividend_recipients_v")
@@ -183,6 +185,8 @@ export async function deleteDividendRecipient(id: string): Promise<ActionResult>
 export async function getDividendBranchConfig(
   branch: string
 ): Promise<DividendBranchConfig> {
+  const role = await getCurrentRole();
+  if (role !== "admin" && role !== "investor") throw new Error("Forbidden");
   const supabase = adminClient() as any;
   const [{ data }, { data: agg }] = await Promise.all([
     supabase

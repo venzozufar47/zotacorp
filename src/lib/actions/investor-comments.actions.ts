@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminOrInvestorForBu } from "./_gates";
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
 import { createClient } from "@/lib/supabase/server";
@@ -35,6 +36,7 @@ export async function listMetricComments(input: {
   businessUnit: string;
   metricId: string;
 }): Promise<MetricComment[]> {
+  if (!(await requireAdminOrInvestorForBu(input.businessUnit)).ok) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = adminClient() as any;
   const { data: comments } = await supabase
@@ -157,6 +159,7 @@ export async function countCommentsForBu(
 ): Promise<
   Record<string, { count: number; lastAuthorRole: "investor" | "admin" }>
 > {
+  if (!(await requireAdminOrInvestorForBu(businessUnit)).ok) return {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = adminClient() as any;
   const { data } = await supabase

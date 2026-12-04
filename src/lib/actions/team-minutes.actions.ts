@@ -1,5 +1,6 @@
 "use server";
 
+import { requireActiveUser } from "./_gates";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
@@ -342,6 +343,7 @@ export async function canPostTeamMinutes(): Promise<boolean> {
 export async function listHaengbocakeEmployeesForMinutes(): Promise<
   { id: string; name: string }[]
 > {
+  if (!(await requireActiveUser()).ok) return [];
   const { data } = await createAdminClient()
     .from("profiles")
     .select("id, full_name")

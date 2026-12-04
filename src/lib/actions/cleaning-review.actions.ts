@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser } from "@/lib/supabase/cached";
-import { requireAdmin, type ActionResult } from "./_gates";
+import { requireActiveUser, requireAdmin, type ActionResult } from "./_gates";
 import { isCoachingNoteArchived } from "@/lib/coaching/constants";
 
 /**
@@ -680,6 +680,7 @@ export async function hasActiveSpInMonth(
   monthStart: string,
   monthEnd: string
 ): Promise<boolean> {
+  if (!(await requireActiveUser()).ok) return false;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const admin = createAdminClient() as any;
   const { count } = await admin
@@ -694,6 +695,7 @@ export async function hasActiveSpInMonth(
 
 /** SP aktif (sp1/sp2/sp3, belum lewat valid_until) milik satu karyawan. */
 export async function hasActiveSp(userId: string): Promise<boolean> {
+  if (!(await requireActiveUser()).ok) return false;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const admin = createAdminClient() as any;
   const today = new Date().toISOString().slice(0, 10);

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireActiveUser } from "./_gates";
 import { createAdminClient } from "./_supabase-admin";
 import { getCurrentUser, getCurrentRole, getCurrentProfile } from "@/lib/supabase/cached";
 import { findPosAccount } from "./pos.actions";
@@ -229,6 +230,7 @@ export async function computeMetricsAsOf(
    */
   opts?: { posTarget: number | null; cakeTarget: number | null }
 ): Promise<ScorecardMetric[]> {
+  if (!(await requireActiveUser()).ok) throw new Error("Forbidden");
   // Mingguan: 7 hari bergulir (bukan Senin–Minggu): tidak kosong tiap Senin, dan tidak ikut menghitung
   // hari sesudah `asOf` saat Kalkulator Bonus menghitung akhir bulan lampau.
   const weekEnd = asOf;

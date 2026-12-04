@@ -7,7 +7,7 @@ import { cleanFullName } from "@/lib/profile/normalize";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, password, role } = body;
+    const { email, password } = body;
     let full_name: string = typeof body.full_name === "string" ? body.full_name : "";
 
     if (!email || !password) {
@@ -39,28 +39,13 @@ export async function POST(request: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
 
-    // Enforce single-admin rule: if requesting admin role, reject when one exists
-    if (role === "admin") {
-      const { count } = await adminClient
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "admin");
-
-      if ((count ?? 0) > 0) {
-        return NextResponse.json(
-          { error: "An admin account already exists. Contact the existing admin." },
-          { status: 409 }
-        );
-      }
-    }
-
     // Create user server-side with admin API — email_confirm: true means
     // the user is pre-confirmed and Supabase sends NO confirmation email
     const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name, role, ...APP_MARKER },
+      user_metadata: { full_name, role: "employee", ...APP_MARKER },
     });
 
     if (authError) {
@@ -70,20 +55,17 @@ export async function POST(request: Request) {
 
     const userId = authData.user.id;
 
-    // Audit 2026-07: registrasi publik → akun baru TIDAK aktif sampai
-    // admin mengaktifkan dari tab Pengguna (middleware is_active memblokir
-    // login akun nonaktif). Pengecualian: bootstrap admin PERTAMA (sudah
-    // lolos single-admin check di atas) tetap aktif — tanpa ini tidak ada
-    // siapa pun yang bisa mengaktifkan akun.
-    const isBootstrapAdmin = role === "admin";
+    // Endpoint publik: selalu karyawan NONAKTIF sampai admin mengaktifkan dari
+    // tab Pengguna (middleware is_active memblokir login akun nonaktif). Role
+    // dari body tidak pernah dipakai — admin tidak bisa lahir dari sini.
     const { error } = await adminClient.from("profiles").upsert({
       id: userId,
       email,
       full_name: full_name ?? "",
       department: "",
       position: "",
-      role: isBootstrapAdmin ? "admin" : "employee",
-      is_active: isBootstrapAdmin,
+      role: "employee",
+      is_active: false,
     });
 
     if (error) {
@@ -98,7 +80,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       userId,
-      pendingActivation: !isBootstrapAdmin,
+      pendingActivation: true,
     });
   } catch (err) {
     console.error("Profile create route error:", err);

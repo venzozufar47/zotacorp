@@ -1,5 +1,7 @@
 "use server";
 
+import { headers } from "next/headers";
+import { checkCronAuth } from "@/lib/utils/cron-auth";
 import { createClient as createAdminClient } from "@/lib/supabase/factory";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentRole } from "@/lib/supabase/cached";
@@ -763,6 +765,8 @@ export async function runCelebrationBroadcastsForCron(): Promise<{
   birthday: BroadcastResult;
   anniversary: BroadcastResult;
 }> {
+  if (checkCronAuth(new Request("http://cron", { headers: await headers() })))
+    throw new Error("Forbidden");
   const birthday = await runCelebrationBroadcast("birthday");
   const anniversary = await runCelebrationBroadcast("anniversary");
   return { birthday, anniversary };

@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
-import { requireAdmin, type ActionResult } from "./_gates";
+import { requireActiveUser, requireAdmin, type ActionResult } from "./_gates";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import {
   applyDiscount,
@@ -120,6 +120,7 @@ function mapCampaign(r: CampaignRow): PosDiscountCampaign {
  * server tetap menentukan hasil akhir saat bayar (`resolveSaleDiscount`).
  */
 export async function listCampaignsForPos(bankAccountId: string): Promise<PosDiscountCampaign[]> {
+  if (!(await requireActiveUser()).ok) return [];
   const today = jakartaDateString(new Date());
   const { data } = await adminClient()
     .from("pos_discount_campaigns" as never)

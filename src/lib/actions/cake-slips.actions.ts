@@ -2,12 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient as adminClient } from "./_supabase-admin";
-import {
-  requireCakeOrderAccess,
-  requireCakeProductionAccess,
-  requireAdminOrCakeProductionAccess,
-  type ActionResult,
-} from "./_gates";
+import { requireActiveUser, requireCakeOrderAccess, requireCakeProductionAccess, requireAdminOrCakeProductionAccess, type ActionResult } from "./_gates";
 import { getCurrentRole } from "@/lib/supabase/cached";
 import { getMyCakeAccess } from "@/lib/cake-orders/access";
 import { createClient as createServerClient } from "@/lib/supabase/server";
@@ -872,6 +867,7 @@ export async function getSlipForProduction(slipId: string): Promise<
 export async function maybeCloseSlipForOrder(
   orderId: string
 ): Promise<void> {
+  if (!(await requireActiveUser()).ok) return;
   const supabase = adminClient();
   const { data: slipRowsRaw } = await supabase
     .from("cake_production_slip_items" as never)

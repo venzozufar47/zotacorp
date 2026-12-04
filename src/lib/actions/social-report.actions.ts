@@ -9,7 +9,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
-import { requireAdmin, type ActionResult } from "./_gates";
+import { requireActiveUser, requireAdmin, type ActionResult } from "./_gates";
 import { getCurrentUser, getCurrentRole } from "@/lib/supabase/cached";
 import { jakartaDateString } from "@/lib/utils/jakarta";
 import { allowedSocialBrandIds, canUseSocialReports, editorBrandIds } from "@/lib/social/access";
@@ -99,6 +99,7 @@ function toView(r: any, names: Map<string, string>): WeeklyReportView {
 }
 
 export async function listSocialBrands(): Promise<SocialBrandView[]> {
+  if (!(await requireActiveUser()).ok) return [];
   const db = createAdminClient();
   const [{ data: brands }, { data: accounts }] = await Promise.all([
     db.from("social_brands" as never).select("id, code, label, sort_order").order("sort_order"),
