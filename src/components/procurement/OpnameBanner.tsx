@@ -3,7 +3,7 @@ import { CheckCircle2, ChevronRight, ClipboardCheck } from "lucide-react";
 import type { CountPlan } from "@/lib/procurement/count-plan";
 
 /**
- * Pengingat opname harian untuk petugas pengadaan: satu baris. Belum selesai = baris kuning yang
+ * Pengingat opname (di hari jadwal, 3 hari sekali) untuk petugas pengadaan: satu baris. Belum selesai = baris kuning yang
  * bisa diketuk seluruhnya; selesai = baris hijau tenang.
  */
 export function OpnameBanner({ plan, brand }: { plan: CountPlan; brand: string }) {

@@ -14,7 +14,7 @@ export interface OpnameReminderSummary {
 }
 
 /**
- * Pengingat opname harian. Hanya petugas pengadaan cabang yang SUDAH absen masuk hari ini dan belum pulang (hari libur
+ * Pengingat opname, hanya di hari sesi (3 hari sekali: di luar itu daftarnya kosong). Hanya petugas pengadaan cabang yang SUDAH absen masuk hari ini dan belum pulang (hari libur
  * tak diingatkan). Tahap 1 (≈14.00 WIB): ajakan ke petugas. Tahap 2 (≈18.00 WIB): ajakan terakhir + owner diberi tahu
  * bila daftar hari ini masih belum selesai. Selesai = semua bahan di daftar hari ini sudah dihitung.
  */

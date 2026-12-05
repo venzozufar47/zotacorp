@@ -5,18 +5,46 @@
  *   3–4 bahan A yang mahal dan cepat rusak (susu & lemak, telur, buah) dihitung SETIAP hari;
  *   bahan yang hampir habis dan bahan yang selisihnya melewati toleransi kemarin didahulukan.
  * Semua bahan terpakai otomatis tersentuh ≥ sebulan sekali, jadi opname penuh rutin tidak diperlukan.
+ *
+ * Sejak 4 Des 2026 daftar tidak lagi muncul tiap hari kerja, melainkan tiap 3 hari (lihat `opnameSession`) dengan
+ * kuota 3x lipat. "Dihitung setiap hari" di atas berarti: setiap sesi opname.
  */
 import type { ProcurementStatus } from "./calc";
 
 export type AbcClass = "A" | "B" | "C" | "D";
 
-/** Cabang yang memakai daftar opname harian (≈12 bahan/hari) beserta pengingat pukul 14.00 & 18.00. */
+/** Cabang yang memakai daftar opname terjadwal beserta pengingat pukul 14.00 & 18.00 di hari sesi. */
 export const CYCLE_COUNT_BRANDS: readonly string[] = ["Haengbocake Pare", "Haengbocake Semarang"];
 
 /** Anggaran per hari kerja (jam kerja pengadaan 4 jam, termasuk belanja & checkout): ±12 bahan ≈ 20–25 menit. */
 export const DAILY_BUDGET = 12;
 export const MINUTES_PER_ITEM = 1.8;
 export const DAILY_SET_SIZE = 4;
+
+/** Tanggal (Jakarta) sesi pertama ritme 3 hari sekali. Sebelumnya: tiap hari. */
+export const SESSION_START = "2026-12-04";
+export const SESSION_EVERY_DAYS = 3;
+/** Kuota satu sesi = jatah 3 hari (±36 bahan). */
+export const SESSION_BUDGET = DAILY_BUDGET * SESSION_EVERY_DAYS;
+
+const addDays = (date: string, n: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Jadwal sesi opname sebuah cabang. Sesi berikutnya = 3 hari kalender setelah sesi sebelumnya; bila jatuh di luar hari
+ * kerja petugas, digeser ke hari kerja berikutnya (dan hitungan 3 hari dimulai lagi dari situ).
+ * `workdays` = bitmask `profiles.workdays` (bit 0 = Minggu). `nextDate` = hari sesi pertama pada/sesudah `today`.
+ */
+export function opnameSession(today: string, workdays: number): { isSessionDay: boolean; nextDate: string } {
+  if (today < SESSION_START) return { isSessionDay: true, nextDate: today };
+  const mask = workdays & 127 || 126;
+  let d = SESSION_START;
+  for (;;) {
+    while (!((mask >> new Date(`${d}T00:00:00Z`).getUTCDay()) & 1)) d = addDays(d, 1);
+    if (d >= today) return { isSessionDay: d === today, nextDate: d };
+    d = addDays(d, SESSION_EVERY_DAYS);
+  }
+}
 
 /**
  * Tahap 1 (pendataan awal): selama masih ada bahan di resep yang belum pernah dihitung, daftar harian memprioritaskan
@@ -178,7 +206,7 @@ export interface PlanItem {
 const CLASS_RANK: Record<AbcClass, number> = { A: 0, B: 1, C: 2, D: 3 };
 const MS_DAY = 86_400_000;
 
-/** Daftar hitung hari ini: stabil sepanjang hari (hitungan hari ini tidak mengubah susunan, hanya menandai selesai). */
+/** Daftar hitung satu hari sesi: stabil sepanjang hari (hitungan hari ini tidak mengubah susunan, hanya menandai selesai). */
 export function buildTodayPlan(allMaterials: PlanMaterial[], nowMs: number, budget = DAILY_BUDGET): PlanItem[] {
   // "Perlu diopname" = ada di resep, atau sudah punya riwayat hitung. Selain itu tidak masuk daftar.
   const materials = allMaterials.filter((m) => m.inRecipe !== false || m.everCounted);
@@ -245,9 +273,9 @@ export function buildTodayPlan(allMaterials: PlanMaterial[], nowMs: number, budg
     const fresh = rest
       .filter((c) => c.reasons.includes("belum_pernah") && !taken.has(c.m.id))
       .sort((a, b) => b.m.usageCost - a.m.usageCost);
-    const picked = [...recheck, ...fresh].slice(0, Math.max(0, ONBOARDING_BUDGET - doneFirst.length));
+    const picked = [...recheck, ...fresh].slice(0, Math.max(0, Math.max(ONBOARDING_BUDGET, budget) - doneFirst.length));
     const used = new Set(picked.map((c) => c.m.id));
-    const fill = Math.max(0, DAILY_BUDGET - doneFirst.length - picked.length);
+    const fill = Math.max(0, budget - doneFirst.length - picked.length);
     const extra = rest.filter((c) => !used.has(c.m.id)).slice(0, fill);
     return [...doneFirst, ...picked, ...extra].map((c) => ({ id: c.m.id, reasons: c.reasons, done: c.m.countedToday }));
   }

@@ -4,7 +4,7 @@ import { FreebieClaims } from "./FreebieClaims";
 
 /**
  * Kartu "feedback pelanggan hari ini vs target" di layar kasir, sebelah Omset dan Service Level. Mengingatkan kasir untuk
- * mengajak pelanggan mengisi feedback (target 5 per hari; juga menentukan warna kartu feedback di scorecard cabang).
+ * mengajak pelanggan mengisi feedback (target `FEEDBACK_DAILY_TARGET` per hari; juga menentukan warna kartu feedback di scorecard cabang).
  * Warna ikut token semantik supaya benar di palet pink POS.
  */
 function tone(count: number, target: number): { text: string; bg: string; bar: string } {

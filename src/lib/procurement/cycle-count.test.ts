@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTodayPlan, ONBOARDING_BUDGET, DAILY_BUDGET, type PlanMaterial } from "./cycle-count.ts";
+import { buildTodayPlan, opnameSession, ONBOARDING_BUDGET, DAILY_BUDGET, SESSION_BUDGET, type PlanMaterial } from "./cycle-count.ts";
 
 const NOW = Date.parse("2026-11-05T03:00:00Z");
 const mk = (id: string, o: Partial<PlanMaterial> = {}): PlanMaterial => ({
@@ -46,4 +46,26 @@ test("hitung ulang dibatasi 3 slot di Tahap 1", () => {
   const plan = buildTodayPlan([...re, ...fresh], NOW);
   assert.equal(plan.filter((p) => p.reasons.includes("hitung_ulang")).length, 3);
   assert.equal(plan.length, ONBOARDING_BUDGET);
+});
+
+/** Daftar tanggal sesi Desember 2026 untuk satu bitmask hari kerja. */
+const sessions = (mask: number) =>
+  Array.from({ length: 28 }, (_, i) => i + 4)
+    .filter((d) => opnameSession(`2026-12-${String(d).padStart(2, "0")}`, mask).isSessionDay);
+
+test("3 hari sekali mulai 4 Des; hari libur menggeser sesi", () => {
+  assert.deepEqual(sessions(126), [4, 7, 10, 14, 17, 21, 24, 28, 31]); // Senin–Sabtu
+  assert.deepEqual(sessions(124), [4, 8, 11, 15, 18, 22, 25, 29]); // Selasa–Sabtu
+  assert.deepEqual(opnameSession("2026-12-05", 126), { isSessionDay: false, nextDate: "2026-12-07" });
+});
+
+test("sebelum 4 Des tetap tiap hari", () => {
+  for (const d of ["2026-11-29", "2026-12-01", "2026-12-03"]) assert.equal(opnameSession(d, 126).isSessionDay, true);
+});
+
+test("kuota sesi 36, juga saat masih ada bahan yang belum pernah dihitung", () => {
+  const last = new Date(NOW - 10 * 86_400_000).toISOString();
+  const old = Array.from({ length: 50 }, (_, i) => mk(`m${i}`, { everCounted: true, lastCountBeforeToday: last, cls: "A" }));
+  assert.equal(buildTodayPlan(old, NOW, SESSION_BUDGET).length, SESSION_BUDGET);
+  assert.equal(buildTodayPlan([...old, mk("baru")], NOW, SESSION_BUDGET).length, SESSION_BUDGET);
 });

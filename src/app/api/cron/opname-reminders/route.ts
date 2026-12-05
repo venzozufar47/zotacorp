@@ -1,5 +1,6 @@
 /**
- * Cron pengingat opname bahan baku (petugas pengadaan cabang yang sedang bekerja). Dua kali sehari:
+ * Cron pengingat opname bahan baku (petugas pengadaan cabang yang sedang bekerja). Dua kali sehari, hanya mengirim di
+ * hari sesi opname (3 hari sekali):
  *   ?stage=1  07:00 UTC = 14.00 WIB  — ajakan
  *   ?stage=2  11:00 UTC = 18.00 WIB  — ajakan terakhir + pemberitahuan ke owner bila belum selesai
  * Logika: lib/procurement/opname-reminders.ts. Auth: `Authorization: Bearer <CRON_SECRET>`.

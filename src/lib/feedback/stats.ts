@@ -2,7 +2,7 @@
  * Hitungan feedback untuk scorecard cabang. Modul murni.
  *
  * Warna kartu: dari rata-rata bintang (ambang yang diatur owner). Bila jumlah feedback di jendela 30 hari belum mencapai
- * target (5 per hari kerja), kartu yang seharusnya hijau turun ke kuning; merah hanya karena rata-rata bintang di bawah batas
+ * target (per hari kerja, lihat `feedbackDailyTargetFor`), kartu yang seharusnya hijau turun ke kuning; merah hanya karena rata-rata bintang di bawah batas
  * merah, bukan karena jumlah.
  */
 

@@ -36,7 +36,7 @@ export interface CountMeta {
 }
 
 const REASON_LABEL: Record<CountReason, string> = {
-  harian: "Harian",
+  harian: "Rutin",
   hitung_ulang: "Hitung ulang",
   hampir_habis: "Hampir habis",
   jatuh_tempo: "Jatuh tempo",

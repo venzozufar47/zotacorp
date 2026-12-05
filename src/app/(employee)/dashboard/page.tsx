@@ -312,7 +312,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
 
       <ProfileCompletionCard missingSections={missingSections} />
 
-      {/* Pengingat opname harian — hanya muncul untuk petugas pengadaan cabang yang memakai ritme harian. */}
+      {/* Pengingat opname (hari jadwal saja) — hanya untuk petugas pengadaan cabang yang memakai opname terjadwal. */}
       <Suspense fallback={null}>
         <OpnameDashboardCard />
       </Suspense>
