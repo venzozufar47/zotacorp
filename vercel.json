@@ -79,6 +79,10 @@
       "schedule": "0 2 * * *"
     },
     {
+      "path": "/api/cron/probation-evaluation",
+      "schedule": "0 1 * * *"
+    },
+    {
       "path": "/api/cron/unit-scorecard",
       "schedule": "30 19 * * *"
     }

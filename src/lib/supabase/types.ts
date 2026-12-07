@@ -5087,6 +5087,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          probation_subject_id: string | null
           status: string
           title: string
         }
@@ -5096,6 +5097,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          probation_subject_id?: string | null
           status?: string
           title: string
         }
@@ -5105,6 +5107,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          probation_subject_id?: string | null
           status?: string
           title?: string
         }

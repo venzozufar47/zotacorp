@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "./_supabase-admin";
 import { requireAdmin } from "./_gates";
 import { getCurrentUser } from "@/lib/supabase/cached";
-import { sendPushToUser } from "@/lib/push/web-push";
+import { insertRound } from "@/lib/evaluation-360/create-round";
 import type { Json } from "@/lib/supabase/types";
 import {
   computeTotal,
@@ -92,54 +92,15 @@ export async function createRound(
     return { ok: false, error: "Minimal 2 peserta untuk evaluasi 360°." };
   }
 
-  const admin = createAdminClient();
-
-  const { data: round, error: roundErr } = await admin
-    .from("evaluation_360_rounds")
-    .insert({ title, created_by: gate.userId })
-    .select("id")
-    .single();
-  if (roundErr || !round) {
-    return { ok: false, error: roundErr?.message ?? "Gagal membuat round." };
-  }
-  const roundId = (round as { id: string }).id;
-
-  const { error: partErr } = await admin
-    .from("evaluation_360_participants")
-    .insert(
-      participantIds.map((userId) => ({
-        round_id: roundId,
-        user_id: userId,
-      }))
-    );
-  if (partErr) {
-    // Rollback — jangan tinggalkan round kosong tanpa peserta (mis. salah
-    // satu userId sudah tidak ada / FK gagal).
-    await admin.from("evaluation_360_rounds").delete().eq("id", roundId);
-    return { ok: false, error: partErr.message };
-  }
-
-  const { data: profiles } = await admin
-    .from("profiles")
-    .select("id, full_name, nickname")
-    .in("id", participantIds);
-
-  await Promise.all(
-    (profiles ?? []).map(async (p) => {
-      try {
-        await sendPushToUser(p.id, {
-          title: "Evaluasi 360° menunggu",
-          body: `Kamu diminta mengisi evaluasi untuk rekan satu timmu — "${title}".`,
-          url: "/evaluasi",
-        });
-      } catch (err) {
-        console.error("[evaluation-360] push notify failed", err);
-      }
-    })
-  );
+  const res = await insertRound({
+    title,
+    participantIds,
+    createdBy: gate.userId,
+  });
+  if ("error" in res) return { ok: false, error: res.error };
 
   revalidatePath("/admin/evaluasi-360");
-  return { ok: true, data: { roundId } };
+  return { ok: true, data: { roundId: res.roundId } };
 }
 
 export interface RoundOverviewRow {
