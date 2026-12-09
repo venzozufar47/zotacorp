@@ -40,7 +40,7 @@ const STATUS_LABEL: Record<AuditStatus, string> = {
   sesuai: "Sesuai",
   semua: "Semua",
 };
-const SOURCE_LABEL = { pengadaan: "Uang pengadaan", laci: "Uang laci", shopee: "Saldo Shopee", rekening: "Dibayar owner" } as const;
+const SOURCE_LABEL = { pengadaan: "Uang pengadaan", laci: "Uang laci", shopee: "Saldo Shopee", rekening: "Dibayar owner", utang: "Belum dibayar" } as const;
 
 /**
  * Audit nota untuk petugas pengadaan: satu nota per layar (foto + semua baris + total), geser untuk berpindah,

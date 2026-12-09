@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   ChevronRight,
+  Clock,
   HelpCircle,
   ImageIcon,
   Loader2,
@@ -31,6 +32,7 @@ import { NumberHint } from "@/components/shared/NumberHint";
 import { formatRp } from "@/lib/cashflow/format";
 import { compressImageStrict, MAX_EDGE_DOCUMENT } from "@/lib/images/compress-image";
 import { jakartaDateString } from "@/lib/utils/jakarta";
+import { addCalendarDays, shortDate } from "@/lib/procurement/credit";
 import { parseDecimalId } from "@/components/admin/costing/fields";
 import { MATERIAL_CATEGORIES, suggestMaterialCategory } from "@/lib/procurement/material-category";
 import {
@@ -49,7 +51,7 @@ import {
   proposeMaterial,
   uploadPurchaseReceipt,
   type RecentExpense,
-  type MoneySource,
+  type PurchaseSource,
   type PurchaseFormData,
   type PurchaseLineInput,
   type PurchaseMaterialOption,
@@ -181,13 +183,16 @@ export function PurchaseForm({
   const { access } = data;
   // Sumber uang: bila hanya satu yang tersedia dipilih otomatis; bila dua, WAJIB dipilih (tanpa bawaan) —
   // salah sumber membuat kas laci tidak cocok.
-  const [source, setSource] = useState<MoneySource | null>(
+  const [source, setSource] = useState<PurchaseSource | null>(
     editing ? editing.moneySource : !access.pengadaan && access.laci ? "laci" : null
   );
   const [saving, startSaving] = useTransition();
-  const [done, setDone] = useState<{ total: number; lines: number; flagged: number; source: MoneySource; inTransit: number } | null>(
+  const [done, setDone] = useState<{ total: number; lines: number; flagged: number; source: PurchaseSource; inTransit: number; dueDate: string | null } | null>(
     null
   );
+  // Bayar nanti: kapan uangnya harus keluar. Wajib diisi (pilihan cepat di bawah kolom toko).
+  const [dueDate, setDueDate] = useState(editing?.dueDate ?? "");
+  const [pickDue, setPickDue] = useState(false);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   // Foto dari galeri (screenshot) hanya sah untuk belanja online lewat Saldo Shopee/Seabank; sisanya wajib foto langsung dari kamera.
@@ -244,6 +249,10 @@ export function PurchaseForm({
     ? "Pilih sumber uang dulu"
     : !receiptPath && !keepReceipt
     ? "Tambahkan foto nota dulu"
+    : source === "utang" && !vendor.trim()
+    ? "Isi toko/supplier"
+    : source === "utang" && !dueDate
+    ? "Pilih jatuh tempo"
     : lines.length === 0
       ? "Tambahkan minimal satu baris"
       : uploading
@@ -251,7 +260,7 @@ export function PurchaseForm({
         : null;
 
   /** Ganti sumber uang. Foto yang diambil dari galeri hanya berlaku untuk Saldo Shopee/Seabank, jadi dibuang bila sumbernya pindah. */
-  function chooseSource(next: MoneySource) {
+  function chooseSource(next: PurchaseSource) {
     if (fromGallery && next !== "shopee" && next !== "rekening") {
       if (receiptPath) void discardPurchaseReceipt({ businessUnit, path: receiptPath });
       if (receiptPreview?.startsWith("blob:")) URL.revokeObjectURL(receiptPreview);
@@ -324,6 +333,7 @@ export function PurchaseForm({
         keepReceipt: editing ? keepReceipt : undefined,
         viaAudit: editing && viaAudit ? true : undefined,
         moneySource: source,
+        dueDate: source === "utang" ? dueDate : undefined,
         receiptPath: receiptPath ?? "",
         purchaseDate: date,
         vendor: vendor.trim() || null,
@@ -370,7 +380,9 @@ export function PurchaseForm({
           return { ...m, brands, defaultBrandId: def };
         })
       );
-      setDone({ total: res.data.total, lines: lines.length, flagged: res.data.flagged, source, inTransit: transitCount });
+      setDone({ total: res.data.total, lines: lines.length, flagged: res.data.flagged, source, inTransit: transitCount, dueDate: source === "utang" ? dueDate : null });
+      setDueDate("");
+      setPickDue(false);
       setLines([]);
       setReceiptPath(null);
       setReceiptPreview(null);
@@ -389,7 +401,9 @@ export function PurchaseForm({
           <h2 className="font-display text-lg font-semibold">Nota tersimpan</h2>
           <p className="text-sm text-muted-foreground">
             {formatRp(done.total)} · {done.lines} baris —{" "}
-            {done.source === "rekening"
+            {done.source === "utang"
+              ? `stok sudah masuk, uang belum keluar. Bayar sebelum ${done.dueDate ? shortDate(done.dueDate) : "jatuh tempo"} di tab Belanja.`
+              : done.source === "rekening"
               ? "tidak memotong saldo apa pun; stok bahan bertambah."
               : done.source === "shopee"
               ? `mengurangi ${walletLabel(businessUnit)} dan (untuk bahan) menambah stok.`
@@ -473,6 +487,14 @@ export function PurchaseForm({
           disabledReason="Hanya untuk petugas pengadaan"
           onClick={() => chooseSource("rekening")}
         />
+        <SourceCard
+          icon={<Clock size={18} />}
+          title="Bayar nanti"
+          desc="Barang sudah diterima, uang belum keluar"
+          disabled={!access.pengadaan}
+          disabledReason="Hanya untuk petugas pengadaan"
+          onClick={() => chooseSource("utang")}
+        />
         <p className="text-xs text-muted-foreground">
           Salah memilih membuat kas laci tidak cocok. Ragu? Tanya: uangnya diambil dari laci kasir?
         </p>
@@ -505,12 +527,12 @@ export function PurchaseForm({
           <span>
             Sumber uang:{" "}
             <b>
-              {source === "laci" ? "Uang laci kasir" : source === "shopee" ? walletLabel(businessUnit) : source === "rekening" ? "Dibayar owner" : "Uang pengadaan"}
+              {source === "laci" ? "Uang laci kasir" : source === "shopee" ? walletLabel(businessUnit) : source === "rekening" ? "Dibayar owner" : source === "utang" ? "Bayar nanti" : "Uang pengadaan"}
             </b>
           </span>
           <button
             type="button"
-            disabled={lines.length > 0 && !editing}
+            disabled={(lines.length > 0 && !editing) || editing?.moneySource === "utang"}
             onClick={() => setSource(null)}
             className="font-semibold text-primary hover:underline disabled:opacity-40"
             title={lines.length > 0 ? "Kosongkan baris dulu untuk mengganti sumber" : undefined}
@@ -611,7 +633,7 @@ export function PurchaseForm({
             <Input
               value={vendor}
               onChange={(e) => setVendor(e.target.value)}
-              placeholder="Toko / supplier (opsional)"
+              placeholder={source === "utang" ? "Toko / supplier (wajib)" : "Toko / supplier (opsional)"}
               maxLength={80}
             />
           </label>
@@ -674,6 +696,61 @@ export function PurchaseForm({
                 </button>
               ))}
             </div>
+          </fieldset>
+        )}
+        {source === "utang" && (
+          <fieldset className="space-y-1.5 pt-1">
+            <legend className="text-xs font-semibold text-muted-foreground">Jatuh tempo</legend>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Jatuh tempo">
+              {[
+                { label: "Besok", days: 1 },
+                { label: "7 hari", days: 7 },
+                { label: "14 hari", days: 14 },
+                { label: "30 hari", days: 30 },
+              ].map((o) => {
+                const v = addCalendarDays(today, o.days);
+                const on = dueDate === v && !pickDue;
+                return (
+                  <button
+                    key={o.days}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => {
+                      setDueDate(v);
+                      setPickDue(false);
+                    }}
+                    className={cn(
+                      "min-h-10 rounded-full border px-3.5 text-[13px] font-semibold transition",
+                      on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card active:bg-muted"
+                    )}
+                  >
+                    {o.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setPickDue(true)}
+                className={cn(
+                  "min-h-10 rounded-full border px-3.5 text-[13px] font-semibold transition",
+                  pickDue ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card active:bg-muted"
+                )}
+              >
+                Pilih tanggal
+              </button>
+            </div>
+            {pickDue && (
+              <input
+                type="date"
+                value={dueDate}
+                min={date}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="h-10 rounded-lg border border-border bg-background px-2 text-sm"
+                aria-label="Tanggal jatuh tempo"
+              />
+            )}
+            {dueDate && <p className="text-xs text-muted-foreground">Bayar sebelum {shortDate(dueDate)}. Stok langsung masuk, uang belum keluar.</p>}
           </fieldset>
         )}
         {data.vendors.length > 0 && !vendor && (
@@ -849,7 +926,7 @@ export function PurchaseForm({
             )}
           </div>
           <Button type="button" onClick={save} disabled={!!missing || saving} loading={saving} className="px-6">
-            <ReceiptText size={15} className="mr-1.5" /> {editing ? "Simpan perubahan" : "Simpan nota"}
+            <ReceiptText size={15} className="mr-1.5" /> {editing ? "Simpan perubahan" : source === "utang" ? "Simpan, bayar nanti" : "Simpan nota"}
           </Button>
         </div>
       </div>

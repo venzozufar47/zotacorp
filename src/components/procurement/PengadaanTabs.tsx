@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 /** `pesanan` dan `riwayat` adalah nama lama: keduanya kini bagian dari tab `belanja`. */
 export type PengadaanTab = "catat" | "belanja" | "stok" | "bahan" | "audit";
-export type BelanjaSection = "pesanan" | "riwayat";
+export type BelanjaSection = "pesanan" | "utang" | "riwayat";
 
 const TABS: { key: PengadaanTab; label: string }[] = [
   { key: "catat", label: "Catat" },
@@ -21,12 +21,16 @@ export function PengadaanTabs({
   active,
   activeBrand,
   inTransitCount = 0,
+  overdueCount = 0,
 }: {
   active: PengadaanTab;
   activeBrand: string | null;
   /** Jumlah pesanan yang belum tiba (lencana di tab Belanja). */
   inTransitCount?: number;
+  /** Nota bayar-nanti yang sudah lewat jatuh tempo (ikut lencana tab Belanja). */
+  overdueCount?: number;
 }) {
+  const badge = inTransitCount + overdueCount;
   const href = (tab: PengadaanTab) =>
     `/pengadaan?tab=${tab}${activeBrand ? `&bu=${encodeURIComponent(activeBrand)}` : ""}`;
   return (
@@ -43,10 +47,10 @@ export function PengadaanTabs({
           )}
         >
           <span className="truncate">{t.label}</span>
-          {t.key === "belanja" && inTransitCount > 0 && (
+          {t.key === "belanja" && badge > 0 && (
             <span className="absolute right-0 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums">
-              {inTransitCount}
-              <span className="sr-only"> pesanan belum tiba</span>
+              {badge}
+              <span className="sr-only"> perlu perhatian: pesanan belum tiba atau nota lewat jatuh tempo</span>
             </span>
           )}
         </Link>

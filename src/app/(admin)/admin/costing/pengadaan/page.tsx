@@ -105,8 +105,9 @@ export default async function AdminProcurementHubPage({
     const next = new Date(Date.UTC(y, mo, 1)).toISOString().slice(0, 7);
     const q = (mm: string) => `${base}?tab=nota&m=${mm}${brand ? `&bu=${encodeURIComponent(brand)}` : ""}`;
 
-    const [listRes, sumRes, cashRes, walletRes] = await Promise.all([
+    const [listRes, unpaidRes, sumRes, cashRes, walletRes] = await Promise.all([
       listPurchases(brand, { from, to, limit: 200 }),
+      listPurchases(brand, { moneySource: "utang", limit: 200 }),
       getPurchaseSummary(brand, from, to),
       getAllCashPositions(),
       // Saldo belanja online (Shopee / Seabank) per cabang: kas pengadaan selain uang tunai.
@@ -136,6 +137,7 @@ export default async function AdminProcurementHubPage({
           wallets={walletRes.flatMap((w) => (w.ok && w.data ? [w.data] : []))}
           summary={sumRes.ok ? (sumRes.data ?? null) : null}
           purchases={listRes.ok ? (listRes.data ?? []) : []}
+          unpaid={unpaidRes.ok ? (unpaidRes.data ?? []) : []}
           today={today}
           monthLabel={monthLabel}
           prevHref={q(prev)}

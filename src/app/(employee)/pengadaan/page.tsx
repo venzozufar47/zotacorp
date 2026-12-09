@@ -37,6 +37,9 @@ import { EXPENSE_CATEGORY_VALUES } from "@/lib/procurement/categories";
 import { formatRp } from "@/lib/cashflow/format";
 import { listOrders } from "@/lib/actions/procurement-orders.actions";
 import { OrdersPanel } from "@/components/procurement/OrdersPanel";
+import type { UnpaidSummary } from "@/lib/procurement/credit";
+import { UnpaidPanel, UnpaidStrip } from "@/components/procurement/UnpaidPanel";
+import { getUnpaidSummary } from "@/lib/actions/procurement-purchases.actions";
 
 const TAB_KEYS: readonly PengadaanTab[] = ["catat", "belanja", "stok", "bahan", "audit"];
 
@@ -85,7 +88,7 @@ export default async function PengadaanPage({
   const activeBrand = pickActiveBrand(defaultPool, bu, lastOpened) ?? null;
   const limited = !!activeBrand && !staffBrands.includes(activeBrand);
   // Nama tab lama (?tab=pesanan / ?tab=riwayat) tetap dikenali: keduanya kini bagian dari tab Belanja.
-  const legacySection: BelanjaSection | null = tabParam === "pesanan" || tabParam === "riwayat" ? tabParam : null;
+  const legacySection: "pesanan" | "riwayat" | null = tabParam === "pesanan" || tabParam === "riwayat" ? tabParam : null;
   const tab: PengadaanTab = limited
     ? "catat"
     : legacySection
@@ -96,15 +99,23 @@ export default async function PengadaanPage({
   // Jumlah pesanan belum tiba untuk badge tab (hanya petugas pengadaan).
   const ordersRes = !limited && activeBrand ? await listOrders(activeBrand) : null;
   const inTransitCount = ordersRes && ordersRes.ok ? (ordersRes.data?.inTransit.length ?? 0) : 0;
+  const unpaidRes = !limited && activeBrand ? await getUnpaidSummary(activeBrand) : null;
+  const unpaid = unpaidRes && unpaidRes.ok && unpaidRes.data ? unpaidRes.data : { count: 0, total: 0, overdueCount: 0, overdueTotal: 0 };
   const monthStart = `${today.slice(0, 7)}-01`;
   // Filter riwayat hanya bermakna di bagian Riwayat: URL berfilter selalu membuka bagian itu.
   const section: BelanjaSection =
     legacySection ??
-    (bagian === "pesanan" || bagian === "riwayat"
+    (bagian === "pesanan" || bagian === "riwayat" || bagian === "utang"
       ? bagian
-      : hasActiveFilter(filters) || inTransitCount === 0
+      : hasActiveFilter(filters)
         ? "riwayat"
-        : "pesanan");
+        : unpaid.overdueCount > 0
+          ? "utang"
+          : inTransitCount > 0
+            ? "pesanan"
+            : unpaid.count > 0
+              ? "utang"
+              : "riwayat");
 
   return (
     <div className="space-y-3">
@@ -133,14 +144,15 @@ export default async function PengadaanPage({
       ) : (
         <>
           {!limited && <OpnameReminder brand={activeBrand} />}
-          {!limited && <PengadaanTabs active={tab} activeBrand={activeBrand} inTransitCount={inTransitCount} />}
-          {!limited && tab === "catat" && <PositionBar brand={activeBrand} />}
+          {!limited && <PengadaanTabs active={tab} activeBrand={activeBrand} inTransitCount={inTransitCount} overdueCount={unpaid.overdueCount} />}
+          {!limited && tab === "catat" && <PositionBar brand={activeBrand} unpaid={unpaid} />}
           {tab === "catat" && <CatatTab brand={activeBrand} initialMaterialId={bahan} />}
           {tab === "belanja" && ordersRes && (
             <BelanjaTab
               brand={activeBrand}
               section={section}
               inTransitCount={inTransitCount}
+              unpaidCount={unpaid.count}
               ordersRes={ordersRes}
               today={today}
               monthStart={monthStart}
@@ -170,6 +182,7 @@ async function BelanjaTab({
   brand,
   section,
   inTransitCount,
+  unpaidCount,
   ordersRes,
   today,
   monthStart,
@@ -178,6 +191,7 @@ async function BelanjaTab({
   brand: string;
   section: BelanjaSection;
   inTransitCount: number;
+  unpaidCount: number;
   ordersRes: OrdersResult;
   today: string;
   monthStart: string;
@@ -186,6 +200,7 @@ async function BelanjaTab({
   const href = (s: BelanjaSection) => `/pengadaan?tab=belanja&bagian=${s}&bu=${encodeURIComponent(brand)}`;
   const opts: { key: BelanjaSection; label: string; count?: number }[] = [
     { key: "pesanan", label: "Pesanan", count: inTransitCount },
+    { key: "utang", label: "Belum dibayar", count: unpaidCount },
     { key: "riwayat", label: "Riwayat nota" },
   ];
   return (
@@ -212,11 +227,19 @@ async function BelanjaTab({
         ) : (
           <p className="text-sm text-destructive">{ordersRes.ok ? "Gagal memuat pesanan" : ordersRes.error}</p>
         )
+      ) : section === "utang" ? (
+        <UnpaidTab brand={brand} today={today} />
       ) : (
         <RiwayatTab brand={brand} today={today} monthStart={monthStart} filters={filters} />
       )}
     </div>
   );
+}
+
+async function UnpaidTab({ brand, today }: { brand: string; today: string }) {
+  const res = await listPurchases(brand, { moneySource: "utang", limit: 200 });
+  if (!res.ok) return <p className="text-sm text-destructive">{res.error}</p>;
+  return <UnpaidPanel purchases={res.data ?? []} today={today} />;
 }
 
 /** Batas nota yang dipindai bila ada filter (tanpa filter: 60 nota terbaru, seperti semula). */
@@ -311,12 +334,13 @@ async function OpnameReminder({ brand }: { brand: string }) {
 }
 
 /** Saldo uang pengadaan & saldo laci cabang aktif â€” dilihat petugas sebelum mencatat belanja. */
-async function PositionBar({ brand }: { brand: string }) {
+async function PositionBar({ brand, unpaid }: { brand: string; unpaid: UnpaidSummary }) {
   const [res, shopee] = await Promise.all([getCashPosition(brand), getShopeeWallet(brand)]);
   if (!res.ok || !res.data) return null;
   return (
-    <div className="mx-auto max-w-xl">
+    <div className="mx-auto max-w-xl space-y-2">
       <CashStrip position={res.data} wallet={shopee.ok && shopee.data ? shopee.data : null} />
+      <UnpaidStrip summary={unpaid} brand={brand} />
     </div>
   );
 }

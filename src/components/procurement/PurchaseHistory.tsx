@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowLeftRight, ChevronDown, ChevronRight, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { PurchaseEditDialog } from "./PurchaseEditDialog";
+import { PayPurchaseDialog } from "./PayPurchaseDialog";
+import { dueLabel, dueStatus } from "@/lib/procurement/credit";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { walletLabel } from "@/lib/procurement/wallet-label";
 import { formatRp } from "@/lib/cashflow/format";
 import { categoryLabelFull } from "@/lib/procurement/categories";
@@ -151,7 +154,7 @@ export function PurchaseHistory({
               </span>
             </div>
             {list.map((p) => (
-              <PurchaseCard key={p.id} p={p} admin={admin} highlightCategory={highlightCategory} />
+              <PurchaseCard key={p.id} p={p} admin={admin} today={today} highlightCategory={highlightCategory} />
             ))}
           </section>
         );
@@ -160,9 +163,39 @@ export function PurchaseHistory({
   );
 }
 
-function PurchaseCard({ p, admin, highlightCategory }: { p: PurchaseView; admin: boolean; highlightCategory?: string }) {
+/** Awalan sumber uang di baris ringkas nota. Bayar nanti: status utangnya, bukan nama sumber. */
+function sourcePrefix(p: PurchaseView, today: string): React.ReactNode {
+  if (p.moneySource === "utang" && p.dueDate) {
+    const kind = dueStatus(p.dueDate, today).kind;
+    return (
+      <>
+        <span className={cn("font-semibold", kind === "overdue" ? "text-destructive" : "text-foreground")}>
+          Belum dibayar · {dueLabel(p.dueDate, today)}
+        </span>
+        {" · "}
+      </>
+    );
+  }
+  const paid = p.dueDate && p.paidDate ? `Lunas ${shortDate(p.paidDate)} · ` : "";
+  const src =
+    p.moneySource === "pengadaan" ? "Uang pengadaan · " : p.moneySource === "laci" ? "Uang laci · " : p.moneySource === "shopee" ? `${walletLabel(p.businessUnit)} · ` : p.moneySource === "rekening" ? "Dibayar owner · " : "";
+  return paid + src;
+}
+
+export function PurchaseCard({
+  p,
+  admin,
+  today,
+  highlightCategory,
+}: {
+  p: PurchaseView;
+  admin: boolean;
+  today: string;
+  highlightCategory?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const flagged = p.lines.filter((l) => l.priceFlag === "tinjau").length;
@@ -196,7 +229,7 @@ function PurchaseCard({ p, admin, highlightCategory }: { p: PurchaseView; admin:
           </p>
           <p className="truncate text-[11.5px] text-muted-foreground">
             {admin ? `${p.businessUnit.replace("Haengbocake ", "")} · ` : ""}
-            {p.moneySource === "pengadaan" ? "Uang pengadaan · " : p.moneySource === "laci" ? "Uang laci · " : p.moneySource === "shopee" ? `${walletLabel(p.businessUnit)} · ` : p.moneySource === "rekening" ? "Dibayar owner · " : ""}
+            {sourcePrefix(p, today)}
             {p.purchaseTime ? `${p.purchaseTime} · ` : ""}
             {p.createdByName ?? "—"} · {p.lines.length} baris
             {inTransit > 0 && <span className="font-semibold text-foreground"> · {inTransit} belum tiba</span>}
@@ -207,6 +240,21 @@ function PurchaseCard({ p, admin, highlightCategory }: { p: PurchaseView; admin:
 
       {open && (
         <div className="space-y-3 border-t border-border px-3.5 py-3">
+          {p.moneySource === "utang" && (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2">
+              <p className="min-w-0 text-xs text-muted-foreground">
+                Stok sudah masuk, uang belum keluar. Nota tanggal {shortDate(p.purchaseDate)}.
+              </p>
+              <Button type="button" size="sm" className="shrink-0" onClick={() => setPaying(true)}>
+                Bayar {formatRp(p.total)}
+              </Button>
+            </div>
+          )}
+          {p.paymentProofUrl && (
+            <a href={p.paymentProofUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+              <ExternalLink size={12} /> Lihat bukti bayar
+            </a>
+          )}
           <ul className="space-y-2">
             {p.lines.map((l) => (
               <li
@@ -329,6 +377,7 @@ function PurchaseCard({ p, admin, highlightCategory }: { p: PurchaseView; admin:
         </div>
       )}
       {editing && <PurchaseEditDialog purchase={p} onClose={() => setEditing(false)} />}
+      {paying && <PayPurchaseDialog purchase={p} today={today} onClose={() => setPaying(false)} />}
     </article>
   );
 }

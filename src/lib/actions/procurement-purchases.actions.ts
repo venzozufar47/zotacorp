@@ -38,6 +38,7 @@ import {
   weightedAveragePurchasePrice,
 } from "@/lib/procurement/purchase-math";
 import { jakartaDateString, jakartaHHMM } from "@/lib/utils/jakarta";
+import { addCalendarDays, summarizeUnpaid } from "@/lib/procurement/credit";
 import { sendPushToAdmins } from "@/lib/push/web-push";
 import { getCashPosition } from "./procurement-wallet.actions";
 import { shopeeBalance } from "@/lib/procurement/shopee-wallet";
@@ -84,6 +85,8 @@ async function resolveCashAccount(
  * ini hanya mencatat barang masuk — tanpa buku kas dan tanpa memotong dompet.
  */
 export type MoneySource = "pengadaan" | "laci" | "shopee" | "rekening";
+/** "utang" = bayar nanti: stok masuk sekarang, uangnya ditulis saat dilunasi (`payPurchase`). */
+export type PurchaseSource = MoneySource | "utang";
 
 /** Akses seseorang ke form nota di satu cabang. */
 interface PurchaseAuth {
@@ -240,7 +243,7 @@ async function loadRecentExpenses(admin: Admin, businessUnit: string): Promise<R
     .from("procurement_purchases" as never)
     .select("total, created_at, purchase_date, vendor")
     .eq("business_unit", businessUnit)
-    .eq("money_source", "shopee")
+    .in("money_source", ["shopee", "utang"])
     .or(`created_at.gte.${sinceIso},purchase_date.gte.${sinceDate}`)
     .limit(200);
   for (const p of (shopee ?? []) as Record<string, unknown>[]) {
@@ -539,7 +542,9 @@ export interface CreatePurchaseInput {
   /** Kunci idempotensi dari klien (UUID): kirim ulang karena timeout/klik ganda tidak membuat nota kembar. */
   clientId?: string;
   /** Wajib dipilih eksplisit: dari mana uangnya. */
-  moneySource: MoneySource;
+  moneySource: PurchaseSource;
+  /** Wajib bila `moneySource` = "utang": tanggal jatuh tempo (YYYY-MM-DD), tidak lebih awal dari tanggal nota. */
+  dueDate?: string;
   receiptPath: string;
   purchaseDate?: string;
   vendor?: string | null;
@@ -626,7 +631,7 @@ async function createPurchaseImpl(
   input: CreatePurchaseInput,
   ctx: { rollback?: () => Promise<void> }
 ): Promise<ActionResult<{ id: string; total: number; flagged: number; newBrands?: { materialId: string; id: string; name: string }[] }>> {
-  if (!["pengadaan", "laci", "shopee", "rekening"].includes(input.moneySource))
+  if (!["pengadaan", "laci", "shopee", "rekening", "utang"].includes(input.moneySource))
     return { ok: false, error: "Pilih sumber uangnya dulu" };
   const access = await authorizePurchaseAccess(input.businessUnit);
   if (!access.ok) return { ok: false, error: access.error };
@@ -688,6 +693,18 @@ async function createPurchaseImpl(
   // Uang laci selalu "hari ini": kas laci dihitung dari saat dicatat (shift berjalan). Nota susulan dengan tanggal
   // kemarin akan terhitung di hitungan shift hari ini dan memunculkan selisih palsu.
   // (Edit nota uang laci yang tanggalnya tidak diubah dikecualikan: tanggalnya memang sudah "hari itu".)
+  const isCredit = input.moneySource === "utang";
+  if (isCredit) {
+    if (!input.vendor?.trim()) return { ok: false, error: "Isi nama toko/supplier — supaya jelas siapa yang ditagih" };
+    if (!input.dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) return { ok: false, error: "Isi tanggal jatuh tempo" };
+    if (input.dueDate < date) return { ok: false, error: "Jatuh tempo tidak boleh lebih awal dari tanggal nota" };
+    if (input.dueDate > addCalendarDays(today, 365)) return { ok: false, error: "Jatuh tempo terlalu jauh — periksa lagi" };
+  }
+  if (old && old.head.money_source === "utang" && !isCredit)
+    return { ok: false, error: 'Untuk melunasi nota ini pakai tombol "Bayar", bukan edit' };
+  // Nota yang dulu bayar-nanti dan sudah lunas: tanggal bayar dibawa saat diedit, supaya baris kas tetap di bulan bayar.
+  const carryPaid = !!old && !isCredit && old.head.due_date != null;
+  const ledgerDate = carryPaid && old!.head.paid_date ? (old!.head.paid_date as string) : date;
   const sameAsOldLaci = !!old && old.head.money_source === "laci" && date === oldDate;
   if (input.moneySource === "laci" && date !== today && !sameAsOldLaci)
     return { ok: false, error: "Pengeluaran uang laci hanya bisa dicatat untuk hari ini" };
@@ -979,6 +996,16 @@ async function createPurchaseImpl(
     receipt_path: mainPath,
     notes: input.notes?.trim() || null,
     money_source: input.moneySource,
+    ...(isCredit
+      ? { due_date: input.dueDate }
+      : carryPaid
+        ? {
+            due_date: old!.head.due_date,
+            paid_date: old!.head.paid_date,
+            paid_by: old!.head.paid_by,
+            payment_proof_path: old!.head.payment_proof_path,
+          }
+        : {}),
     created_by: ownerId,
     ...(old ? { created_at: old.head.created_at as string } : {}),
   } as never);
@@ -991,7 +1018,7 @@ async function createPurchaseImpl(
   let statementId: string | null = null;
   let txSort = 0;
   if (writeLedger) {
-    const [y, m] = date.split("-").map(Number);
+    const [y, m] = ledgerDate.split("-").map(Number);
     const { data: stmt } = await admin
       .from("cashflow_statements")
       .select("id")
@@ -1080,7 +1107,7 @@ async function createPurchaseImpl(
       .from("cashflow_transactions")
       .insert({
         statement_id: statementId,
-        transaction_date: date,
+        transaction_date: ledgerDate,
         transaction_time: purchaseTime,
         created_at: ledgerCreatedAt,
         description: `${c.description}${vendorLabel}`,
@@ -1271,6 +1298,7 @@ async function createPurchaseImpl(
     const oldFiles = [
       old.head.receipt_path as string,
       ...old.txs.map((t) => t.attachment_path as string | null).filter((v): v is string => !!v),
+      ...(old.head.payment_proof_path && !carryPaid ? [old.head.payment_proof_path as string] : []),
     ];
     if (oldFiles.length) await admin.storage.from(RECEIPT_BUCKET).remove(oldFiles);
   }
@@ -1343,7 +1371,12 @@ export interface PurchaseView {
   /** Kapan nota ditandai "Sesuai" oleh auditor (null = belum diaudit). */
   auditedAt: string | null;
   auditedByName: string | null;
-  moneySource: MoneySource;
+  moneySource: PurchaseSource;
+  /** Jatuh tempo (nota bayar-nanti, belum maupun sudah lunas); null = bukan nota bayar-nanti. */
+  dueDate: string | null;
+  /** Tanggal pelunasan; null = belum dibayar atau bukan nota bayar-nanti. */
+  paidDate: string | null;
+  paymentProofUrl: string | null;
   lines: PurchaseLineView[];
 }
 
@@ -1354,7 +1387,7 @@ export interface PurchaseView {
  */
 export async function listPurchases(
   businessUnit: string | null,
-  opts: { from?: string; to?: string; limit?: number; category?: string; moneySource?: MoneySource } = {}
+  opts: { from?: string; to?: string; limit?: number; category?: string; moneySource?: PurchaseSource } = {}
 ): Promise<ActionResult<PurchaseView[]>> {
   let isAdmin = false;
   let userId = "";
@@ -1372,7 +1405,7 @@ export async function listPurchases(
   const admin = createAdminClient();
   let q = admin
     .from("procurement_purchases" as never)
-    .select("id, business_unit, purchase_date, purchase_time, vendor, total, notes, receipt_path, created_by, created_at, money_source, audited_at, audited_by")
+    .select("id, business_unit, purchase_date, purchase_time, vendor, total, notes, receipt_path, created_by, created_at, money_source, audited_at, audited_by, due_date, paid_date, payment_proof_path")
     .order("purchase_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(Math.min(opts.limit ?? 40, 200));
@@ -1449,7 +1482,10 @@ export async function listPurchases(
   const urls = new Map<string, string>();
   const { data: signed } = await admin.storage
     .from(RECEIPT_BUCKET)
-    .createSignedUrls(heads.map((h) => h.receipt_path as string), 3600);
+    .createSignedUrls(
+      heads.flatMap((h) => [h.receipt_path as string, ...(h.payment_proof_path ? [h.payment_proof_path as string] : [])]),
+      3600
+    );
   for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
 
   const today = jakartaDateString(new Date());
@@ -1512,9 +1548,12 @@ export async function listPurchases(
         auditedAt: (h.audited_at as string | null) ?? null,
         auditedByName: h.audited_by ? names.get(h.audited_by as string) ?? null : null,
         moneySource:
-          h.money_source === "laci" || h.money_source === "shopee" || h.money_source === "rekening"
+          h.money_source === "laci" || h.money_source === "shopee" || h.money_source === "rekening" || h.money_source === "utang"
             ? h.money_source
             : "pengadaan",
+        dueDate: (h.due_date as string | null) ?? null,
+        paidDate: (h.paid_date as string | null) ?? null,
+        paymentProofUrl: h.payment_proof_path ? urls.get(h.payment_proof_path as string) ?? null : null,
         lines: byPurchase.get(h.id as string) ?? [],
       };
     }),
@@ -1547,6 +1586,7 @@ export async function getPurchaseSummary(
   let q = admin
     .from("procurement_purchases" as never)
     .select("id, total")
+    .neq("money_source", "utang") // belum dibayar = uang belum keluar
     .gte("purchase_date", from)
     .lte("purchase_date", to)
     .limit(2000);
@@ -1616,7 +1656,7 @@ export async function deletePurchase(id: string): Promise<ActionResult> {
   const admin = createAdminClient();
   const { data: head } = await admin
     .from("procurement_purchases" as never)
-    .select("id, business_unit, created_by, created_at, receipt_path, money_source")
+    .select("id, business_unit, created_by, created_at, receipt_path, money_source, payment_proof_path")
     .eq("id", id)
     .maybeSingle();
   const h = head as Record<string, unknown> | null;
@@ -1644,7 +1684,7 @@ export async function deletePurchase(id: string): Promise<ActionResult> {
   const lines = (lineRows ?? []) as Record<string, unknown>[];
 
   const txIds = lines.map((l) => l.cashflow_transaction_id as string | null).filter((v): v is string => !!v);
-  const files: string[] = [h.receipt_path as string];
+  const files: string[] = [h.receipt_path as string, ...(h.payment_proof_path ? [h.payment_proof_path as string] : [])];
   if (txIds.length) {
     const { data: txs } = await admin.from("cashflow_transactions").select("attachment_path").in("id", txIds);
     for (const t of txs ?? []) if (t.attachment_path) files.push(t.attachment_path);
@@ -1716,7 +1756,7 @@ export async function updatePurchaseMoneySource(input: { id: string; newSource: 
   const h = head as Record<string, unknown> | null;
   if (!h) return { ok: false, error: "Nota tidak ditemukan" };
   if (h.money_source === input.newSource) return { ok: true };
-  if (h.money_source === "shopee" || h.money_source === "rekening")
+  if (h.money_source === "shopee" || h.money_source === "rekening" || h.money_source === "utang")
     return { ok: false, error: "Nota ini tidak bisa dipindah sumbernya — hapus lalu catat ulang" };
 
   const access = await authorizePurchaseAccess(h.business_unit as string);
@@ -1755,6 +1795,258 @@ export async function updatePurchaseMoneySource(input: { id: string; newSource: 
     .eq("id", input.id);
   if (error) return { ok: false, error: error.message };
 
+  revalidateAll();
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  Bayar nanti: ringkasan utang & pelunasan
+// ─────────────────────────────────────────────────────────────────────
+
+export interface UnpaidRow {
+  id: string;
+  businessUnit: string;
+  vendor: string | null;
+  total: number;
+  dueDate: string;
+  purchaseDate: string;
+}
+
+/** Nota belum dibayar, jatuh tempo terdekat dulu. `businessUnit` null = semua cabang (hanya admin). */
+export async function listUnpaid(businessUnit: string | null): Promise<ActionResult<UnpaidRow[]>> {
+  if (businessUnit) {
+    const gate = await requireProcurementForBu(businessUnit);
+    if (!gate.ok) return { ok: false, error: gate.error };
+  } else {
+    const gate = await requireAdmin();
+    if (!gate.ok) return { ok: false, error: gate.error };
+  }
+  const admin = createAdminClient();
+  let q = admin
+    .from("procurement_purchases" as never)
+    .select("id, business_unit, vendor, total, due_date, purchase_date")
+    .eq("money_source", "utang")
+    .order("due_date", { ascending: true })
+    .limit(500);
+  if (businessUnit) q = q.eq("business_unit", businessUnit);
+  const { data, error } = await q;
+  if (error) return { ok: false, error: error.message };
+  return {
+    ok: true,
+    data: ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      id: r.id as string,
+      businessUnit: r.business_unit as string,
+      vendor: (r.vendor as string | null) ?? null,
+      total: num(r.total),
+      dueDate: r.due_date as string,
+      purchaseDate: r.purchase_date as string,
+    })),
+  };
+}
+
+export async function getUnpaidSummary(businessUnit: string | null) {
+  const res = await listUnpaid(businessUnit);
+  if (!res.ok) return res;
+  return { ok: true as const, data: summarizeUnpaid(res.data ?? [], jakartaDateString(new Date())) };
+}
+
+export interface PaymentOptions {
+  pengadaan: boolean;
+  walletBalance: number | null;
+  laci: boolean;
+  laciReason: string | null;
+  shopee: boolean;
+  shopeeBalance: number | null;
+}
+
+/** Uang yang bisa dipakai melunasi nota di cabang ini, beserta saldonya (untuk lembar "Bayar"). */
+export async function getPaymentOptions(businessUnit: string): Promise<ActionResult<PaymentOptions>> {
+  const access = await authorizePurchaseAccess(businessUnit);
+  if (!access.ok) return { ok: false, error: access.error };
+  const { auth } = access;
+  if (!auth.isStaff) return { ok: false, error: "Forbidden" };
+  const admin = createAdminClient();
+  const [pos, shopee] = await Promise.all([getCashPosition(businessUnit), shopeeBalance(admin, businessUnit)]);
+  return {
+    ok: true,
+    data: {
+      pengadaan: true,
+      walletBalance: pos.ok && pos.data ? (pos.data.procurementBalance ?? null) : null,
+      laci: auth.drawer.state !== "unknown",
+      laciReason: auth.drawer.state === "unknown" ? "Isi laci cabang ini belum pernah dihitung" : null,
+      shopee: true,
+      shopeeBalance: shopee,
+    },
+  };
+}
+
+export interface PayPurchaseInput {
+  id: string;
+  /** Uang yang dipakai membayar. */
+  source: MoneySource;
+  /** Tanggal bayar (YYYY-MM-DD); kosong = hari ini. Uang laci selalu hari ini. */
+  paidDate?: string;
+  /** Foto bukti bayar (opsional), hasil `uploadPurchaseReceipt`. */
+  proofPath?: string | null;
+}
+
+/**
+ * Lunasi nota bayar-nanti (penuh, tanpa cicilan). Uangnya ditulis SEKALI di sini, lewat jalur yang sama dengan nota
+ * biasa: pengadaan/laci → baris buku kas bertanggal bayar; dompet → trigger database; dibayar owner → tanpa baris kas.
+ * Stok tidak disentuh (sudah masuk saat nota dicatat).
+ */
+export async function payPurchase(input: PayPurchaseInput): Promise<ActionResult> {
+  if (!["pengadaan", "laci", "shopee", "rekening"].includes(input.source)) return { ok: false, error: "Pilih uang pembayarnya dulu" };
+  const admin = createAdminClient();
+  const { data: head } = await admin.from("procurement_purchases" as never).select("*").eq("id", input.id).maybeSingle();
+  const h = head as Record<string, unknown> | null;
+  if (!h) return { ok: false, error: "Nota tidak ditemukan" };
+  if (h.money_source !== "utang") return { ok: false, error: "Nota ini sudah dibayar" };
+  const businessUnit = h.business_unit as string;
+  const access = await authorizePurchaseAccess(businessUnit);
+  if (!access.ok) return { ok: false, error: access.error };
+  const { auth } = access;
+  if (!auth.isStaff) return { ok: false, error: "Forbidden" };
+  if (input.source === "laci" && auth.drawer.state === "unknown")
+    return { ok: false, error: "Isi laci cabang ini belum bisa dihitung — pakai uang lain" };
+
+  const now = new Date();
+  const today = jakartaDateString(now);
+  const paidDate = input.paidDate || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidDate)) return { ok: false, error: "Tanggal bayar tidak valid" };
+  if (paidDate > today) return { ok: false, error: "Tanggal bayar tidak boleh di masa depan" };
+  if (paidDate < (h.purchase_date as string)) return { ok: false, error: "Tanggal bayar tidak boleh lebih awal dari tanggal nota" };
+  if (input.source === "laci" && paidDate !== today) return { ok: false, error: "Uang laci hanya bisa dipakai untuk hari ini" };
+
+  const acct = auth.acct;
+  const proofSrc = input.proofPath ?? null;
+  if (proofSrc && (proofSrc.includes("..") || !proofSrc.startsWith(`${acct.id}/purchase-tmp/${auth.userId}-`)))
+    return { ok: false, error: "Foto bukti bayar tidak valid — ambil ulang" };
+  let proofPath: string | null = null;
+  if (proofSrc) {
+    const ext = proofSrc.split(".").pop() ?? "jpg";
+    proofPath = `${acct.id}/purchase-${input.id}/proof-${Date.now()}.${ext}`;
+    const cp = await admin.storage.from(TMP_BUCKET).copy(proofSrc, proofPath, { destinationBucket: RECEIPT_BUCKET });
+    if (cp.error) return { ok: false, error: "Foto bukti bayar tidak ditemukan — ambil ulang fotonya" };
+  }
+
+  // Klaim dulu (hanya satu pembayaran yang menang bila diklik dua kali), baru tulis uangnya.
+  const { data: claimed, error: claimErr } = await admin
+    .from("procurement_purchases" as never)
+    .update({ money_source: input.source, paid_date: paidDate, paid_by: auth.userId, payment_proof_path: proofPath } as never)
+    .eq("id", input.id)
+    .eq("money_source", "utang")
+    .select("id");
+  if (claimErr || !claimed || (claimed as unknown[]).length === 0) {
+    if (proofPath) await admin.storage.from(RECEIPT_BUCKET).remove([proofPath]);
+    return { ok: false, error: claimErr?.message ?? "Nota ini sudah dibayar" };
+  }
+
+  const createdTx: string[] = [];
+  const createdFiles: string[] = [];
+  const undo = async () => {
+    if (createdTx.length) await admin.from("cashflow_transactions").delete().in("id", createdTx);
+    if (createdFiles.length) await admin.storage.from(RECEIPT_BUCKET).remove(createdFiles);
+    if (proofPath) await admin.storage.from(RECEIPT_BUCKET).remove([proofPath]);
+    await admin
+      .from("procurement_purchases" as never)
+      .update({ money_source: "utang", paid_date: null, paid_by: null, payment_proof_path: null } as never)
+      .eq("id", input.id);
+    // Dompet: tarik kembali baris beban yang ditulis trigger.
+    await admin.from("procurement_purchase_lines" as never).select("id, total").eq("purchase_id", input.id).then(async ({ data }) => {
+      for (const l of (data ?? []) as { id: string; total: number }[])
+        await admin.from("procurement_purchase_lines" as never).update({ total: l.total } as never).eq("id", l.id);
+    });
+  };
+
+  try {
+    const { data: lineRows } = await admin
+      .from("procurement_purchase_lines" as never)
+      .select("id, description, category, total, sort_order")
+      .eq("purchase_id", input.id)
+      .order("sort_order");
+    const lines = (lineRows ?? []) as { id: string; description: string; category: string; total: number | string }[];
+
+    if (input.source === "pengadaan" || input.source === "laci") {
+      const [y, m] = paidDate.split("-").map(Number);
+      let statementId: string | null = (
+        await admin.from("cashflow_statements").select("id").eq("bank_account_id", acct.id).eq("period_year", y).eq("period_month", m).maybeSingle()
+      ).data?.id ?? null;
+      if (!statementId) {
+        const { data: ns, error } = await admin
+          .from("cashflow_statements")
+          .insert({ bank_account_id: acct.id, period_month: m, period_year: y, opening_balance: 0, closing_balance: 0, status: "draft", created_by: auth.userId })
+          .select("id")
+          .single();
+        if (error || !ns) throw new Error(error?.message ?? "Gagal membuat statement kas");
+        statementId = ns.id;
+      }
+      const { data: maxRow } = await admin
+        .from("cashflow_transactions")
+        .select("sort_order")
+        .eq("statement_id", statementId)
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      let sort = (maxRow?.sort_order ?? -1) + 1;
+      const { data: me } = await admin.from("profiles").select("full_name, nickname").eq("id", auth.userId).maybeSingle();
+      const actor = me?.nickname || me?.full_name || "petugas pengadaan";
+      const vendorLabel = h.vendor ? ` · ${String(h.vendor).trim()}` : "";
+      const receiptPath = h.receipt_path as string;
+      const ext = receiptPath.split(".").pop() ?? "jpg";
+      for (const l of lines) {
+        const { data: tx, error: txErr } = await admin
+          .from("cashflow_transactions")
+          .insert({
+            statement_id: statementId,
+            transaction_date: paidDate,
+            transaction_time: jakartaHHMM(now),
+            created_at: now.toISOString(),
+            description: `${l.description}${vendorLabel}`,
+            notes:
+              input.source === "laci"
+                ? `Pelunasan nota bayar nanti · uang laci · dibayar ${actor}${auth.shift ? ` · kasir shift ${auth.shift.cashierName}` : ""} — nota terlampir`
+                : `Pelunasan nota bayar nanti · dibayar ${actor} — nota terlampir`,
+            debit: num(l.total),
+            credit: 0,
+            running_balance: null,
+            category: l.category,
+            branch: acct.branch,
+            sort_order: sort++,
+            drawer_neutral: input.source === "pengadaan",
+          })
+          .select("id")
+          .single();
+        if (txErr || !tx) throw new Error(txErr?.message ?? "Gagal mencatat ke buku kas");
+        createdTx.push(tx.id);
+        const txFile = `${acct.id}/${tx.id}-${Date.now()}.${ext}`;
+        const up = await admin.storage.from(RECEIPT_BUCKET).copy(receiptPath, txFile);
+        if (up.error) throw new Error(up.error.message);
+        createdFiles.push(txFile);
+        const { error: attErr } = await admin.from("cashflow_transactions").update({ attachment_path: txFile }).eq("id", tx.id);
+        if (attErr) throw new Error(attErr.message);
+        const { error: linkErr } = await admin
+          .from("procurement_purchase_lines" as never)
+          .update({ cashflow_transaction_id: tx.id } as never)
+          .eq("id", l.id);
+        if (linkErr) throw new Error(linkErr.message);
+      }
+    } else if (input.source === "shopee") {
+      // Trigger dompet menulis beban saat baris diperbarui (bertanggal bayar).
+      for (const l of lines) {
+        const { error } = await admin.from("procurement_purchase_lines" as never).update({ total: num(l.total) } as never).eq("id", l.id);
+        if (error) throw new Error(error.message);
+      }
+    }
+  } catch (e) {
+    try {
+      await undo();
+    } catch {
+      // Pembatalan terbaik-usaha.
+    }
+    return { ok: false, error: e instanceof Error ? e.message : "Gagal menandai lunas" };
+  }
+  if (proofSrc) await admin.storage.from(TMP_BUCKET).remove([proofSrc]);
   revalidateAll();
   return { ok: true };
 }
