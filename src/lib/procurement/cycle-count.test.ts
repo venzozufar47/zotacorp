@@ -53,10 +53,11 @@ const sessions = (mask: number) =>
   Array.from({ length: 28 }, (_, i) => i + 4)
     .filter((d) => opnameSession(`2026-12-${String(d).padStart(2, "0")}`, mask).isSessionDay);
 
-test("3 hari sekali mulai 4 Des; hari libur menggeser sesi", () => {
-  assert.deepEqual(sessions(126), [4, 7, 10, 14, 17, 21, 24, 28, 31]); // Senin–Sabtu
-  assert.deepEqual(sessions(124), [4, 8, 11, 15, 18, 22, 25, 29]); // Selasa–Sabtu
-  assert.deepEqual(opnameSession("2026-12-05", 126), { isSessionDay: false, nextDate: "2026-12-07" });
+test("3 hari sekali dihitung dari 10 Des; hari libur menggeser sesi", () => {
+  assert.deepEqual(sessions(126), [10, 14, 17, 21, 24, 28, 31]); // Senin–Sabtu
+  assert.deepEqual(sessions(124), [10, 15, 18, 22, 25, 29]); // Selasa–Sabtu
+  assert.deepEqual(opnameSession("2026-12-09", 124), { isSessionDay: false, nextDate: "2026-12-10" });
+  assert.deepEqual(opnameSession("2026-12-11", 126), { isSessionDay: false, nextDate: "2026-12-14" });
 });
 
 test("sebelum 4 Des tetap tiap hari", () => {

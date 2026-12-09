@@ -23,6 +23,11 @@ export const DAILY_SET_SIZE = 4;
 
 /** Tanggal (Jakarta) sesi pertama ritme 3 hari sekali. Sebelumnya: tiap hari. */
 export const SESSION_START = "2026-12-04";
+/**
+ * Titik hitung jadwal 3 hari. Digeser ke 10 Des 2026 karena sesi Senin 7 Des di Semarang terlewat (petugasnya libur
+ * Senin) dan Owner ingin sesi berikutnya 10 Des. Sebelum tanggal ini yang ditentukan hanya `nextDate`.
+ */
+export const SESSION_ANCHOR = "2026-12-10";
 export const SESSION_EVERY_DAYS = 3;
 /** Kuota satu sesi = jatah 3 hari (±36 bahan). */
 export const SESSION_BUDGET = DAILY_BUDGET * SESSION_EVERY_DAYS;
@@ -38,7 +43,7 @@ const addDays = (date: string, n: number) =>
 export function opnameSession(today: string, workdays: number): { isSessionDay: boolean; nextDate: string } {
   if (today < SESSION_START) return { isSessionDay: true, nextDate: today };
   const mask = workdays & 127 || 126;
-  let d = SESSION_START;
+  let d = SESSION_ANCHOR;
   for (;;) {
     while (!((mask >> new Date(`${d}T00:00:00Z`).getUTCDay()) & 1)) d = addDays(d, 1);
     if (d >= today) return { isSessionDay: d === today, nextDate: d };
