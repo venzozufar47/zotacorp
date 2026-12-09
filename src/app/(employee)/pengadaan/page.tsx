@@ -336,7 +336,12 @@ async function OpnameReminder({ brand }: { brand: string }) {
 /** Saldo uang pengadaan & saldo laci cabang aktif â€” dilihat petugas sebelum mencatat belanja. */
 async function PositionBar({ brand, unpaid }: { brand: string; unpaid: UnpaidSummary }) {
   const [res, shopee] = await Promise.all([getCashPosition(brand), getShopeeWallet(brand)]);
-  if (!res.ok || !res.data) return null;
+  if (!res.ok || !res.data)
+    return unpaid.count > 0 ? (
+      <div className="mx-auto max-w-xl">
+        <UnpaidStrip summary={unpaid} brand={brand} />
+      </div>
+    ) : null;
   return (
     <div className="mx-auto max-w-xl space-y-2">
       <CashStrip position={res.data} wallet={shopee.ok && shopee.data ? shopee.data : null} />

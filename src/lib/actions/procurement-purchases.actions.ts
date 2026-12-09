@@ -1750,7 +1750,7 @@ export async function updatePurchaseMoneySource(input: { id: string; newSource: 
   const admin = createAdminClient();
   const { data: head } = await admin
     .from("procurement_purchases" as never)
-    .select("id, business_unit, created_by, created_at, purchase_date, money_source")
+    .select("id, business_unit, created_by, created_at, purchase_date, paid_date, money_source")
     .eq("id", input.id)
     .maybeSingle();
   const h = head as Record<string, unknown> | null;
@@ -1768,7 +1768,8 @@ export async function updatePurchaseMoneySource(input: { id: string; newSource: 
       return { ok: false, error: "Hanya bisa diubah di hari yang sama — minta owner untuk koreksi" };
   }
   if (input.newSource === "laci") {
-    if ((h.purchase_date as string) !== jakartaDateString(new Date()))
+    // Nota yang dulu bayar-nanti: uangnya keluar pada tanggal bayar, bukan tanggal nota.
+    if (((h.paid_date ?? h.purchase_date) as string) !== jakartaDateString(new Date()))
       return { ok: false, error: "Hanya nota bertanggal hari ini yang bisa dipindah ke uang laci" };
     if (auth.drawer.state === "unknown")
       return { ok: false, error: "Isi laci cabang ini belum bisa dihitung — tidak bisa dipindah ke uang laci" };
