@@ -23,6 +23,8 @@ import { TeamTasksView } from "@/components/team/TeamTasksView";
 import { TeamCoachingNotesList } from "@/components/team/TeamCoachingNotesList";
 import { WriteCoachingNoteCard } from "@/components/team/WriteCoachingNoteCard";
 import { CoachingNotesCard } from "@/components/dashboard/CoachingNotesCard";
+import { SpLetterList } from "@/components/sp/SpLetterList";
+import { listBranchSpLetters } from "@/lib/actions/sp-letter.actions";
 import {
   listEmployeesForGrievance,
   listGrievanceInbox,
@@ -149,6 +151,8 @@ export default async function TeamPage({
   }
 
   const section = LEADER_SECTIONS.find((k) => k === bagian) ?? null;
+  const spLetters = await listBranchSpLetters().catch(() => []);
+  const spToSign = spLetters.filter((l) => l.needsMySignature).length;
 
   const [lateProofQueue, members, notes, leaveQueue, leaveDecisions, colleagues, inputMembers, briefings, myBranches, grievanceInbox, myReports, grievanceEmployees, trustedNames, myLeaderIds] = await Promise.all([
     getLateProofQueue(),
@@ -189,6 +193,7 @@ export default async function TeamPage({
             <WriteCoachingNoteCard
               members={members.map((m) => ({ memberId: m.memberId, name: m.name }))}
             />
+            <SpLetterList letters={spLetters} />
             <TeamCoachingNotesList notes={notes} />
           </>
         )}
@@ -221,6 +226,9 @@ export default async function TeamPage({
   return (
     <div className="space-y-4">
       <PageHeader title="Tim saya" subtitle={`${members.length} anggota`} />
+      {spToSign > 0 && (
+        <TeamAlertLink href="/tim?bagian=catatan">{spToSign} surat SP menunggu tanda tanganmu</TeamAlertLink>
+      )}
       <TeamBriefingCard
         branches={myBranches.length > 0 ? myBranches.join(" & ") : "Semua cabang"}
         postedBy={todayBriefing?.postedByName ?? null}

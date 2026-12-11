@@ -1,0 +1,102 @@
+/* PDF Surat Peringatan — @react-pdf/renderer (bukan DOM). */
+
+import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { letterTitle, validityText } from "@/lib/coaching/letter";
+import { formatDateID } from "@/lib/utils/date-formats";
+import type { SpLetterView } from "@/lib/actions/sp-letter.actions";
+
+const s = StyleSheet.create({
+  page: { paddingVertical: 46, paddingHorizontal: 58, fontSize: 11, lineHeight: 1.35, fontFamily: "Times-Roman" },
+  title: { fontSize: 14, fontFamily: "Times-Bold", textAlign: "center", marginBottom: 4 },
+  rule: { borderBottomWidth: 1.2, marginTop: 6, marginBottom: 12 },
+  metaRow: { flexDirection: "row" },
+  metaKey: { width: 100 },
+  p: { marginTop: 8, textAlign: "justify" },
+  heading: { fontFamily: "Times-Bold", marginTop: 14 },
+  item: { flexDirection: "row", marginTop: 6 },
+  marker: { width: 20 },
+  itemBody: { flex: 1, textAlign: "justify" },
+  bold: { fontFamily: "Times-Bold" },
+  sigRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 24 },
+  sigCell: { width: "42%", alignItems: "center" },
+  sigImg: { height: 70, width: 150, objectFit: "contain", marginVertical: 4 },
+  sigName: { borderTopWidth: 1, width: "100%", textAlign: "center", paddingTop: 3, fontFamily: "Times-Bold" },
+});
+
+function Item({ marker, children }: { marker: string; children: React.ReactNode }) {
+  return (
+    <View style={s.item} wrap={false}>
+      <Text style={s.marker}>{marker}</Text>
+      <View style={s.itemBody}>{children}</View>
+    </View>
+  );
+}
+
+function Signature({ role, name, image }: { role: string; name: string; image: string }) {
+  return (
+    <View style={s.sigCell}>
+      <Text>{role}</Text>
+      {/* eslint-disable-next-line jsx-a11y/alt-text */}
+      <Image style={s.sigImg} src={image} />
+      <Text style={s.sigName}>{name}</Text>
+    </View>
+  );
+}
+
+export function SpLetterPdfDocument({ sp }: { sp: SpLetterView }) {
+  const meta: [string, string][] = [
+    ["Nama", sp.userName],
+    ["Cabang", sp.branch ?? "-"],
+    ["Tanggal terbit", formatDateID(sp.createdAt)],
+    ["Berlaku sampai", sp.validUntil ? formatDateID(sp.validUntil) : "-"],
+  ];
+  if (sp.sopReference) meta.push(["Rujukan", sp.sopReference]);
+
+  return (
+    <Document title={`${letterTitle(sp.level)} - ${sp.userName}`}>
+      <Page size="A4" style={s.page}>
+        <Text style={s.title}>{letterTitle(sp.level)}</Text>
+        <View style={s.rule} />
+        {meta.map(([k, v]) => (
+          <View key={k} style={s.metaRow}>
+            <Text style={s.metaKey}>{k}</Text>
+            <Text style={s.itemBody}>: {v}</Text>
+          </View>
+        ))}
+        <Text style={s.p}>{sp.letter.pembuka}</Text>
+
+        <Text style={s.heading}>A. Dasar penerbitan</Text>
+        {sp.letter.dasar.map((d, i) => (
+          <Item key={i} marker={`${i + 1}.`}>
+            <Text style={s.bold}>{d.judul}</Text>
+            <Text>{d.uraian}</Text>
+          </Item>
+        ))}
+        {sp.letter.bukti ? <Text style={s.p}>{sp.letter.bukti}</Text> : null}
+
+        <Text style={s.heading}>B. Perbaikan yang diharapkan</Text>
+        <Text style={s.p}>{sp.letter.perbaikan}</Text>
+
+        {/* C dan tanda tangan satu blok: tanda tangan tidak pernah sendirian di halaman baru. */}
+        <View wrap={false}>
+          <Text style={s.heading}>C. Masa berlaku dan konsekuensi</Text>
+          <Text style={s.p}>{validityText(sp.level)}</Text>
+          {sp.letter.konsekuensi.map((k, i) => (
+            <Item key={i} marker="•">
+              <Text>{k}</Text>
+            </Item>
+          ))}
+
+          <View style={s.sigRow}>
+            <Signature
+              role={sp.coordinatorRole}
+              name={sp.coordinatorName ?? "-"}
+              image={sp.coordinatorSignature!}
+            />
+            <Signature role="Owner" name={sp.ownerName} image={sp.ownerSignature!} />
+          </View>
+        </View>
+      </Page>
+    </Document>
+  );
+}

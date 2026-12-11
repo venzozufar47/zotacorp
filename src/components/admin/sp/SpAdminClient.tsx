@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +16,9 @@ import {
   type SpLevel,
   type SpOverviewRow,
 } from "@/lib/actions/cleaning-review.actions";
+import type { SpSigner } from "@/lib/actions/sp-letter.actions";
+import { SpLetterForm } from "@/components/sp/SpLetterForm";
+import { isSanctionLevel } from "@/lib/coaching/letter";
 import { PLAIN_NOTE_LABEL, SP_LEVEL_LABEL } from "@/lib/coaching/constants";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -47,7 +51,15 @@ function EntryRow({ r }: { r: SpOverviewRow }) {
         {r.validUntil ? ` · berlaku sampai ${dateLabel(r.validUntil)}` : ""}
         {r.acknowledgedAt ? ` · dibaca ${dateLabel(r.acknowledgedAt)}` : " · belum dibaca"}
       </p>
-      <p>{r.body}</p>
+      <p className="whitespace-pre-wrap">{r.body}</p>
+      {r.hasLetter && (
+        <Link
+          href={`/sp/${r.id}`}
+          className="inline-flex min-h-10 items-center text-xs font-bold text-primary underline underline-offset-2"
+        >
+          Buka surat
+        </Link>
+      )}
       {r.sopReference && <p className="text-xs text-muted-foreground">Rujukan: {r.sopReference}</p>}
       {r.employeeAcceptance && (
         <p className="text-xs">
@@ -63,10 +75,12 @@ export function SpAdminClient({
   active,
   recent,
   employees,
+  signers,
 }: {
   active: SpOverviewRow[];
   recent: SpOverviewRow[];
   employees: { id: string; name: string }[];
+  signers: SpSigner[];
 }) {
   const router = useRouter();
   const [userId, setUserId] = useState("");
@@ -145,29 +159,40 @@ export function SpAdminClient({
                 ))}
               </SelectContent>
             </Select>
-            {spLevel && spLevel !== "teguran" && (
+            {isSanctionLevel(spLevel) && (
               <p className="mt-1 text-xs text-muted-foreground">
                 Sanksi — berlaku 6 bulan sejak diterbitkan, dan menggugurkan kelayakan bonus selama
                 aktif.
               </p>
             )}
           </div>
-          <div>
-            <Label htmlFor="sp-body">{spLevel ? "Fakta kejadian" : "Isi catatan"}</Label>
-            <Textarea id="sp-body" value={body} onChange={(e) => setBody(e.target.value)} />
-          </div>
-          <div>
-            <Label htmlFor="sp-ref">Rujukan SOP (opsional)</Label>
-            <Input
-              id="sp-ref"
-              placeholder="Mis. SOP bagian 6.8 / Perjanjian Kerja Pasal 9"
-              value={sopReference}
-              onChange={(e) => setSopReference(e.target.value)}
+          {isSanctionLevel(spLevel) ? (
+            <SpLetterForm
+              userId={userId}
+              level={spLevel}
+              signers={signers}
+              onIssued={() => router.refresh()}
             />
-          </div>
-          <Button onClick={submit} loading={saving} className="w-full">
-            {spLevel ? "Terbitkan" : "Kirim catatan"}
-          </Button>
+          ) : (
+            <>
+              <div>
+                <Label htmlFor="sp-body">{spLevel ? "Fakta kejadian" : "Isi catatan"}</Label>
+                <Textarea id="sp-body" value={body} onChange={(e) => setBody(e.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="sp-ref">Rujukan SOP (opsional)</Label>
+                <Input
+                  id="sp-ref"
+                  placeholder="Mis. SOP bagian 6.8 / Perjanjian Kerja Pasal 9"
+                  value={sopReference}
+                  onChange={(e) => setSopReference(e.target.value)}
+                />
+              </div>
+              <Button onClick={submit} loading={saving} className="w-full">
+                {spLevel ? "Terbitkan" : "Kirim catatan"}
+              </Button>
+            </>
+          )}
         </CardContent>
       </Card>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { MessageSquareText, Check, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateID } from "@/lib/utils/date-formats";
@@ -105,6 +106,14 @@ function NoteItem({
         </span>
       )}
       <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{n.body}</p>
+      {n.hasLetter && (
+        <Link
+          href={`/sp/${n.id}`}
+          className="inline-flex min-h-10 items-center text-xs font-bold text-primary underline underline-offset-2"
+        >
+          Buka surat lengkap
+        </Link>
+      )}
       {n.sopReference && <p className="text-[11px] text-muted-foreground">Rujukan: {n.sopReference}</p>}
       {n.validUntil && (
         <p className="text-[11px] text-muted-foreground">Berlaku sampai {formatDateID(n.validUntil)}</p>

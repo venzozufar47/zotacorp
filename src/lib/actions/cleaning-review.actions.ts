@@ -377,9 +377,6 @@ export async function getMyPendingRedoPhotos(): Promise<PendingRedoPhoto[]> {
 }
 
 export type SpLevel = "teguran" | "sp1" | "sp2" | "sp3";
-/** SP aktif berlaku 6 bulan sejak terbit (Dokumen 3 §3.2). */
-const SP_VALID_MONTHS = 6;
-
 export interface CoachingNoteRow {
   id: string;
   userId: string;
@@ -395,6 +392,8 @@ export interface CoachingNoteRow {
   validUntil: string | null;
   employeeResponse: string | null;
   employeeAcceptance: "menerima" | "menerima_keberatan" | null;
+  /** Punya surat bertanda tangan → bisa dibuka di `/sp/[id]`. */
+  hasLetter: boolean;
 }
 
 /**
@@ -404,7 +403,7 @@ export interface CoachingNoteRow {
  * Siapa boleh apa (ditegakkan DI DUA LAPIS — gate di sini untuk pesan
  * error yang ramah, RLS `employee_coaching_notes_leader_insert` sebagai
  * penjaga sungguhan karena baris ditulis lewat client ber-sesi):
- * - sp1/sp2/sp3 (sanksi): admin (Owner) SAJA.
+ * - sp1/sp2/sp3 (sanksi): tidak lewat sini — berbentuk surat, lihat `createSpLetter`.
  * - null / 'teguran': admin, atau kepala tim (leader di `team_members`)
  *   untuk anggotanya sendiri.
  */
@@ -428,10 +427,9 @@ export async function createCoachingNote(input: {
   const spLevel = input.spLevel ?? null;
   const isAdmin = (await requireAdmin()).ok;
   if (spLevel === "sp1" || spLevel === "sp2" || spLevel === "sp3") {
-    if (!isAdmin) {
-      return { ok: false, error: "Sanksi (SP1/SP2/SP3) hanya bisa diterbitkan Owner" };
-    }
-  } else if (!isAdmin) {
+    return { ok: false, error: "SP1–SP3 diterbitkan lewat surat di halaman Sistem SP" };
+  }
+  if (!isAdmin) {
     const supabaseCheck = await createClient();
     const { data: leaderRow } = await supabaseCheck
       .from("team_members" as never)
@@ -444,15 +442,6 @@ export async function createCoachingNote(input: {
     }
   }
 
-  const validUntil =
-    spLevel === "sp1" || spLevel === "sp2" || spLevel === "sp3"
-      ? (() => {
-          const d = new Date();
-          d.setMonth(d.getMonth() + SP_VALID_MONTHS);
-          return d.toISOString().slice(0, 10);
-        })()
-      : null;
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = (await createClient()) as any;
   const { error } = await supabase.from("employee_coaching_notes").insert({
@@ -464,7 +453,6 @@ export async function createCoachingNote(input: {
     period_to: input.periodTo ?? null,
     sp_level: spLevel,
     sop_reference: input.sopReference?.trim() || null,
-    valid_until: validUntil,
   });
   if (error) return { ok: false, error: error.message };
 
@@ -501,7 +489,7 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
   const { data } = await supabase
     .from("employee_coaching_notes")
     .select(
-      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, author:profiles!employee_coaching_notes_author_id_fkey(full_name)"
+      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name)"
     )
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
@@ -520,6 +508,7 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
     valid_until: string | null;
     employee_response: string | null;
     employee_acceptance: "menerima" | "menerima_keberatan" | null;
+    owner_signed_at: string | null;
     author: { full_name?: string } | null;
   };
   const now = Date.now();
@@ -543,6 +532,7 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
     validUntil: n.valid_until,
     employeeResponse: n.employee_response,
     employeeAcceptance: n.employee_acceptance,
+    hasLetter: n.owner_signed_at !== null,
     authorName:
       (n.author as { full_name?: string } | null)?.full_name ?? null,
   }));
@@ -620,7 +610,7 @@ export async function listSpEntries(opts?: {
   let query = supabase
     .from("employee_coaching_notes")
     .select(
-      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, author:profiles!employee_coaching_notes_author_id_fkey(full_name), subject:profiles!employee_coaching_notes_user_id_fkey(full_name)"
+      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name), subject:profiles!employee_coaching_notes_user_id_fkey(full_name)"
     )
     .order("created_at", { ascending: false });
   if (!opts?.includePlain) query = query.not("sp_level", "is", null);
@@ -649,6 +639,7 @@ export async function listSpEntries(opts?: {
     valid_until: string | null;
     employee_response: string | null;
     employee_acceptance: "menerima" | "menerima_keberatan" | null;
+    owner_signed_at: string | null;
     author: { full_name?: string } | null;
     subject: { full_name?: string } | null;
   };
@@ -667,6 +658,7 @@ export async function listSpEntries(opts?: {
     validUntil: n.valid_until,
     employeeResponse: n.employee_response,
     employeeAcceptance: n.employee_acceptance,
+    hasLetter: n.owner_signed_at !== null,
     authorName: n.author?.full_name ?? null,
   }));
   return { ok: true, data: rows };

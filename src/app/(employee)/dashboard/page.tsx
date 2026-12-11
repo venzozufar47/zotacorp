@@ -34,6 +34,7 @@ import {
   listMyCoachingNotes,
   getMyPendingRedoPhotos,
 } from "@/lib/actions/cleaning-review.actions";
+import { listBranchSpLetters } from "@/lib/actions/sp-letter.actions";
 import { DashboardHero } from "@/components/dashboard/DashboardHero";
 import { FloorTodayCard } from "@/components/dashboard/FloorTodayCard";
 import { SelfCelebrationHero } from "@/components/dashboard/SelfCelebrationHero";
@@ -164,6 +165,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
     studioQueue,
     isHeadOfStudio,
     coachingNotes,
+    spLetters,
     cleaningRedoPhotos,
     ticketResolutionKpi,
     hasHaengbocakeRevenueAccess,
@@ -212,6 +214,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
     getStudioQueueStats(),
     isStudioHead(),
     listMyCoachingNotes(),
+    listBranchSpLetters().catch(() => []),
     getMyPendingRedoPhotos(),
     getStudioHeadRecentResolutionKpi(),
     canViewRevenueDashboard("haengbocake"),
@@ -350,6 +353,17 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
           pertama yang perlu dibaca hari itu. Komponennya sendiri yang
           menghilang saat kosong. */}
       <CoachingNotesCard notes={coachingNotes} />
+
+      {spLetters.filter((l) => l.needsMySignature).map((l) => (
+        <NoticeCard
+          key={l.id}
+          href={`/sp/${l.id}`}
+          tone="warn"
+          icon={<FileSignature size={20} />}
+          title={`Surat SP ${l.userName} menunggu tanda tanganmu`}
+          body="Ketuk untuk membaca dan menandatangani."
+        />
+      ))}
 
       {pendingContract && (
         <NoticeCard
