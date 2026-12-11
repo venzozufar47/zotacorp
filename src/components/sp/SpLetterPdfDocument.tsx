@@ -9,28 +9,28 @@ import type { SpLetterView } from "@/lib/actions/sp-letter.actions";
 Font.registerHyphenationCallback((word) => [word]);
 
 const s = StyleSheet.create({
-  page: { paddingVertical: 46, paddingHorizontal: 58, fontSize: 11, lineHeight: 1.35, fontFamily: "Times-Roman" },
+  page: { paddingVertical: 34, paddingHorizontal: 54, fontSize: 10.5, lineHeight: 1.25, fontFamily: "Times-Roman" },
   title: { fontSize: 14, fontFamily: "Times-Bold", textAlign: "center", marginBottom: 4 },
-  rule: { borderBottomWidth: 1.2, marginTop: 6, marginBottom: 12 },
+  rule: { borderBottomWidth: 1.2, marginTop: 4, marginBottom: 8 },
   metaRow: { flexDirection: "row" },
   metaKey: { width: 100 },
-  p: { marginTop: 8, textAlign: "justify" },
-  heading: { fontFamily: "Times-Bold", marginTop: 14 },
-  item: { flexDirection: "row", marginTop: 6 },
+  p: { marginTop: 5, textAlign: "justify" },
+  heading: { fontFamily: "Times-Bold", marginTop: 9 },
+  item: { flexDirection: "row", marginTop: 3 },
   marker: { width: 20 },
   itemBody: { flex: 1, textAlign: "justify" },
   bold: { fontFamily: "Times-Bold" },
-  sigRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 24 },
+  sigRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
   sigCell: { width: "42%", alignItems: "center" },
-  sigImg: { height: 70, width: 150, objectFit: "contain" },
-  sigBand: { height: 78, width: "100%", alignItems: "center", justifyContent: "center" },
+  sigImg: { height: 56, width: 130, objectFit: "contain" },
+  sigBand: { height: 60, width: "100%", alignItems: "center", justifyContent: "center" },
   approval: { fontSize: 9, textAlign: "center" },
   sigName: { borderTopWidth: 1, width: "100%", textAlign: "center", paddingTop: 3, fontFamily: "Times-Bold" },
 });
 
 function Item({ marker, children }: { marker: string; children: React.ReactNode }) {
   return (
-    <View style={s.item} wrap={false}>
+    <View style={s.item}>
       <Text style={s.marker}>{marker}</Text>
       <View style={s.itemBody}>{children}</View>
     </View>
@@ -82,16 +82,20 @@ export function SpLetterPdfDocument({ sp, approvedAt }: { sp: SpLetterView; appr
         <Text style={s.heading}>B. Perbaikan yang diharapkan</Text>
         <Text style={s.p}>{sp.letter.perbaikan}</Text>
 
-        {/* C dan tanda tangan satu blok: tanda tangan tidak pernah sendirian di halaman baru. */}
-        <View wrap={false}>
-          <Text style={s.heading}>C. Masa berlaku dan konsekuensi</Text>
-          <Text style={s.p}>{validityText(sp.level)}</Text>
-          {sp.letter.konsekuensi.map((k, i) => (
-            <Item key={i} marker="•">
-              <Text>{k}</Text>
-            </Item>
-          ))}
+        <Text style={s.heading} minPresenceAhead={60}>C. Masa berlaku dan konsekuensi</Text>
+        <Text style={s.p}>{validityText(sp.level)}</Text>
+        {sp.letter.konsekuensi.slice(0, -1).map((k, i) => (
+          <Item key={i} marker="•">
+            <Text>{k}</Text>
+          </Item>
+        ))}
 
+        {/* Butir terakhir dan tanda tangan satu blok: tanda tangan tidak pernah sendirian di halaman baru.
+            Bagian lain boleh terpotong halaman, supaya surat panjang tidak ada yang hilang. */}
+        <View wrap={false}>
+          <Item marker="•">
+            <Text>{sp.letter.konsekuensi.at(-1)}</Text>
+          </Item>
           <View style={s.sigRow}>
             {sp.coordinatorName ? (
               <Signature role={sp.coordinatorRole} name={sp.coordinatorName}>

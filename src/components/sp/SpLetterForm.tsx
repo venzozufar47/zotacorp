@@ -73,7 +73,14 @@ export function SpLetterForm({
 
   useEffect(() => {
     if (!userId) return;
-    void getSpContext(userId).then((c) => c && setLoaded({ userId, context: c }));
+    // Jawaban untuk karyawan yang sudah diganti diabaikan, supaya tidak menimpa pilihan terbaru.
+    let current = true;
+    getSpContext(userId)
+      .then((c) => current && c && setLoaded({ userId, context: c }))
+      .catch(() => current && toast.error("Gagal memuat penanda tangan. Pilih ulang karyawannya."));
+    return () => {
+      current = false;
+    };
   }, [userId]);
 
   function setPoint(i: number, patch: Partial<SpLetter["dasar"][number]>) {
