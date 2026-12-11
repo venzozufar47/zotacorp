@@ -521,9 +521,13 @@ export function ProfileForm({
                 <SelectValue placeholder={pf.selectBusinessUnit} />
               </SelectTrigger>
               <SelectContent>
-                {businessUnits.map((b) => b.name).map((bu) => (
-                  <SelectItem key={bu} value={bu}>{bu}</SelectItem>
-                ))}
+                {/* Unit tanpa jabatan = brand costing/pengadaan, bukan unit kerja.
+                    Nilai tersimpan tetap ditampilkan. */}
+                {businessUnits
+                  .filter((b) => b.roles.length > 0 || b.name === state.business_unit)
+                  .map((b) => (
+                    <SelectItem key={b.name} value={b.name}>{b.name}</SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </Field>
