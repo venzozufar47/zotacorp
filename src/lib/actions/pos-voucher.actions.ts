@@ -11,6 +11,7 @@ import { restoreStockIfAbsorbedByOpname } from "@/lib/pos/stock-restore";
 import { MAX_PROMO_VOUCHERS } from "@/lib/pos/discount";
 import { VOUCHER_PRINT_CUSTOMER } from "@/lib/pos/carryover-data";
 import { voucherKey } from "@/lib/pos/voucher-receipt";
+import { jakartaDateString } from "@/lib/utils/jakarta";
 
 /** Produk voucher (kampanye harga-per-item yang tanggalnya mencakup hari ini) beserta stok dan harga. */
 export interface VoucherProduct {
@@ -85,8 +86,9 @@ export async function listVoucherProducts(bankAccountId: string): Promise<Vouche
     loadPendingPrints(bankAccountId).catch(() => [] as PendingPrint[]),
   ]);
   const promoByProduct = new Map<string, number>();
+  const today = jakartaDateString(new Date());
   for (const c of campaigns) {
-    if (c.kind !== "item_price" || c.promoPrice <= 0) continue;
+    if (c.kind !== "item_price" || c.promoPrice <= 0 || c.startDate > today) continue;
     for (const id of c.productIds) if (!promoByProduct.has(id)) promoByProduct.set(id, c.promoPrice);
   }
   const out: VoucherProduct[] = [];

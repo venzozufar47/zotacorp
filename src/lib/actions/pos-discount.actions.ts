@@ -115,9 +115,9 @@ function mapCampaign(r: CampaignRow): PosDiscountCampaign {
 // ───────────────────────────── Kasir ─────────────────────────────
 
 /**
- * Kampanye yang tanggalnya mencakup hari ini untuk satu rekening (aktif, boleh belum masuk jamnya). Layar kasir
- * menyaring "berlaku sekarang" dengan jam perangkat supaya happy hour tetap hidup walau halaman terbuka berjam-jam;
- * server tetap menentukan hasil akhir saat bayar (`resolveSaleDiscount`).
+ * Kampanye aktif yang belum berakhir untuk satu rekening, TERMASUK yang belum mulai: halaman kasir yang dibiarkan
+ * terbuka sejak kemarin harus tetap menampilkan promo hari ini (kalau tidak, struk & kembalian beda dengan server).
+ * Pemanggil WAJIB menyaring "berlaku sekarang" (`isCampaignLive`); server menentukan hasil akhir saat bayar.
  */
 export async function listCampaignsForPos(bankAccountId: string): Promise<PosDiscountCampaign[]> {
   if (!(await requireActiveUser()).ok) return [];
@@ -127,7 +127,6 @@ export async function listCampaignsForPos(bankAccountId: string): Promise<PosDis
     .select("*")
     .eq("bank_account_id", bankAccountId)
     .eq("is_active", true)
-    .lte("start_date", today)
     .gte("end_date", today)
     .order("created_at", { ascending: false });
   return ((data ?? []) as unknown as CampaignRow[]).map(mapCampaign);
