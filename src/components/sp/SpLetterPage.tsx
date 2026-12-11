@@ -9,6 +9,8 @@ import { signSpLetter, type SpLetterView } from "@/lib/actions/sp-letter.actions
 import { letterTitle, ownerRole, validityText } from "@/lib/coaching/letter";
 import { formatDateID } from "@/lib/utils/date-formats";
 import { downloadBlob, slugify } from "@/lib/export/excelSheet";
+import { SignaturePad } from "@/components/employment-contracts/SignaturePad";
+import { signatureToDataUrl } from "./signature";
 
 /** "11 Des 2026, 09.30 WIB" */
 export function approvalTime(iso: string): string {
@@ -39,15 +41,20 @@ function Signature({ role, name, children }: { role: string; name: string; child
 export function SpLetterPage({ sp }: { sp: SpLetterView }) {
   const router = useRouter();
   const [signing, setSigning] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [signature, setSignature] = useState<Blob | null>(null);
   const [downloading, setDownloading] = useState(false);
   const complete = !!sp.ownerSignature && !!sp.coordinatorSignedAt;
 
   async function sign() {
+    if (sp.canAddSignature && !signature) return toast.error("Gambar atau unggah tanda tanganmu dulu");
     setSigning(true);
     try {
-      const res = await signSpLetter(sp.id);
+      const res = await signSpLetter(sp.id, signature ? await signatureToDataUrl(signature) : null);
       if (!res.ok) return toast.error(res.error);
-      toast.success("Surat disetujui dan dikirim ke karyawan");
+      toast.success(sp.canSign ? "Surat disetujui dan dikirim ke karyawan" : "Tanda tangan tersimpan");
+      setDrawing(false);
+      setSignature(null);
       router.refresh();
     } finally {
       setSigning(false);
@@ -131,9 +138,14 @@ export function SpLetterPage({ sp }: { sp: SpLetterView }) {
           {sp.coordinatorName && (
             <Signature role={sp.coordinatorRole} name={sp.coordinatorName}>
               {/* Latar kotak putih tetap, jadi teksnya pakai warna gelap tetap juga. */}
+            {sp.coordinatorSignedAt && sp.coordinatorSignature ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={sp.coordinatorSignature} alt={`Tanda tangan ${sp.coordinatorName}`} className="max-h-20 max-w-full object-contain" />
+            ) : (
               <span className="px-2 text-xs text-neutral-700">
                 {sp.coordinatorSignedAt ? `Disetujui lewat aplikasi, ${approvalTime(sp.coordinatorSignedAt)}` : "Belum menyetujui"}
               </span>
+            )}
             </Signature>
           )}
           <Signature role={ownerRole(sp)} name={sp.ownerName}>
@@ -143,16 +155,32 @@ export function SpLetterPage({ sp }: { sp: SpLetterView }) {
             )}
           </Signature>
         </div>
+        {sp.coordinatorSignedAt && sp.coordinatorSignature && (
+          <p className="text-[11px] text-muted-foreground">
+            {sp.coordinatorName} menyetujui lewat aplikasi, {approvalTime(sp.coordinatorSignedAt)}.
+          </p>
+        )}
       </article>
 
-      {sp.canSign && (
+      {(sp.canSign || sp.canAddSignature) && (
         <div className="space-y-2">
-          <Button onClick={sign} loading={signing} className="h-12 w-full">
-            Setuju &amp; tanda tangani
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            Namamu dan waktu persetujuan tercatat di surat, lalu surat dikirim ke {sp.userName}.
-          </p>
+          {drawing ? (
+            <SignaturePad onBlob={setSignature} disabled={signing} />
+          ) : (
+            <Button variant="outline" className="h-11 w-full" onClick={() => setDrawing(true)}>
+              Gambar atau unggah tanda tangan
+            </Button>
+          )}
+          {(sp.canSign || drawing) && (
+            <Button onClick={sign} loading={signing} className="h-12 w-full">
+              {sp.canSign ? <>Setuju &amp; tanda tangani</> : "Simpan tanda tangan"}
+            </Button>
+          )}
+          {sp.canSign && (
+            <p className="text-center text-xs text-muted-foreground">
+              Namamu dan waktu persetujuan tercatat di surat, lalu surat dikirim ke {sp.userName}.
+            </p>
+          )}
         </div>
       )}
 

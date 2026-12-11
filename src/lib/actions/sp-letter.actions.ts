@@ -24,6 +24,7 @@ import {
   atasanTitle,
   unitName,
   isSanctionLevel,
+  isSignatureDataUrl,
   letterSummary,
   parseLetter,
   type SanctionLevel,
@@ -67,6 +68,10 @@ export interface SpLetterView {
   /** Waktu koordinator menekan "Setuju & tanda tangani"; null = belum, surat belum dirilis ke penerima. */
   coordinatorSignedAt: string | null;
   canSign: boolean;
+  /** Gambar tanda tangan koordinator; null = belum menggambar. */
+  coordinatorSignature: string | null;
+  /** Sudah menyetujui tetapi belum menggambar, dan pemanggil adalah koordinatornya. */
+  canAddSignature: boolean;
   /** Owner boleh mengunduh kapan saja; yang lain setelah surat lengkap. */
   canDownload: boolean;
 }
@@ -223,7 +228,7 @@ export async function getSpLetter(id: string): Promise<SpLetterView | null> {
   const { data: row } = await db()
     .from("employee_coaching_notes")
     .select(
-      "id, user_id, author_id, sp_level, letter, letter_branch, created_at, valid_until, sop_reference, coordinator_id, owner_signature, coordinator_signed_at"
+      "id, user_id, author_id, sp_level, letter, letter_branch, created_at, valid_until, sop_reference, coordinator_id, owner_signature, coordinator_signature, coordinator_signed_at"
     )
     .eq("id", id)
     .not("letter", "is", null)
@@ -259,29 +264,72 @@ export async function getSpLetter(id: string): Promise<SpLetterView | null> {
     coordinatorRole: (row.letter as SpLetter).atasan ?? "Koordinator Toko",
     coordinatorSignedAt: row.coordinator_signed_at,
     canSign: row.coordinator_id === user.id && !row.coordinator_signed_at,
+    coordinatorSignature: row.coordinator_signature,
+    canAddSignature: row.coordinator_id === user.id && !!row.coordinator_signed_at && !row.coordinator_signature,
     canDownload: !!row.owner_signature && (isOwner || !!row.coordinator_signed_at),
   };
 }
 
-/** Persetujuan satu tombol oleh koordinator yang ditunjuk; sekaligus merilis surat ke penerima. */
-export async function signSpLetter(id: string): Promise<ActionResult> {
+/**
+ * Dipakai koordinator yang ditunjuk, dua keadaan:
+ *  - belum menyetujui: menyetujui (sekaligus merilis surat); gambar tanda tangan opsional,
+ *    tanpa gambar dipakai gambar terakhir miliknya bila ada.
+ *  - sudah menyetujui tanpa gambar: menambahkan gambar tanda tangannya.
+ * Gambar hanya bisa berasal dari akun koordinator itu sendiri.
+ */
+export async function signSpLetter(id: string, signature?: string | null): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Belum masuk" };
-  // Filter di UPDATE = gate: hanya koordinator yang ditunjuk, dan hanya sekali.
-  const { data, error } = await db()
+  if (signature && !isSignatureDataUrl(signature))
+    return { ok: false, error: "Tanda tangan harus PNG/JPG, maks. 300 KB" };
+  const notMine = { ok: false as const, error: "Surat ini tidak menunggu tanda tanganmu" };
+
+  const { data: row } = await db()
     .from("employee_coaching_notes")
-    .update({ coordinator_signed_at: new Date().toISOString() })
+    .select("user_id, coordinator_signature, coordinator_signed_at")
     .eq("id", id)
     .eq("coordinator_id", user.id)
-    .is("coordinator_signed_at", null)
-    .select("id, user_id");
+    .maybeSingle();
+  if (!row) return notMine;
+
+  const approving = !row.coordinator_signed_at;
+  let image: string | null = signature || row.coordinator_signature;
+  if (approving && !image) {
+    const { data: last } = await db()
+      .from("employee_coaching_notes")
+      .select("coordinator_signature")
+      .eq("coordinator_id", user.id)
+      .not("coordinator_signature", "is", null)
+      .order("coordinator_signed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    image = last?.coordinator_signature ?? null;
+  }
+  if (!approving && (row.coordinator_signature || !signature)) return notMine;
+
+  // Filter di UPDATE menjaga dari dua ketukan bersamaan: persetujuan dan gambar hanya terisi sekali.
+  const update = db()
+    .from("employee_coaching_notes")
+    .update({
+      coordinator_signature: image,
+      ...(approving ? { coordinator_signed_at: new Date().toISOString() } : {}),
+    })
+    .eq("id", id)
+    .eq("coordinator_id", user.id);
+  const { data, error } = await (approving
+    ? update.is("coordinator_signed_at", null)
+    : update.is("coordinator_signature", null)
+  ).select("id");
   if (error) return { ok: false, error: error.message };
-  if (!data?.length) return { ok: false, error: "Surat ini tidak menunggu tanda tanganmu" };
-  void sendPushToUser(data[0].user_id, {
-    title: "Kamu menerima surat peringatan",
-    body: "Buka untuk membaca dan menanggapi.",
-    url: `/sp/${id}`,
-  });
+  if (!data?.length) return notMine;
+
+  if (approving) {
+    void sendPushToUser(row.user_id, {
+      title: "Kamu menerima surat peringatan",
+      body: "Buka untuk membaca dan menanggapi.",
+      url: `/sp/${id}`,
+    });
+  }
   revalidateSp(id);
   return { ok: true };
 }

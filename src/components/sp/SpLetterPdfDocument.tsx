@@ -37,12 +37,24 @@ function Item({ marker, children }: { marker: string; children: React.ReactNode 
   );
 }
 
-function Signature({ role, name, children }: { role: string; name: string; children: React.ReactNode }) {
+function Signature({
+  role,
+  name,
+  note,
+  children,
+}: {
+  role: string;
+  name: string;
+  /** Keterangan kecil di bawah nama. */
+  note?: string | null;
+  children: React.ReactNode;
+}) {
   return (
     <View style={s.sigCell}>
       <Text>{role}</Text>
       <View style={s.sigBand}>{children}</View>
       <Text style={s.sigName}>{name}</Text>
+      {note ? <Text style={s.approval}>{note}</Text> : null}
     </View>
   );
 }
@@ -98,8 +110,16 @@ export function SpLetterPdfDocument({ sp, approvedAt }: { sp: SpLetterView; appr
           </Item>
           <View style={s.sigRow}>
             {sp.coordinatorName ? (
-              <Signature role={sp.coordinatorRole} name={sp.coordinatorName}>
-                {approvedAt ? (
+              <Signature
+                role={sp.coordinatorRole}
+                name={sp.coordinatorName}
+                note={approvedAt && sp.coordinatorSignature ? `Disetujui lewat aplikasi, ${approvedAt}` : null}
+              >
+                {/* Gambar hanya tampil setelah disetujui. */}
+                {approvedAt && sp.coordinatorSignature ? (
+                  // eslint-disable-next-line jsx-a11y/alt-text
+                  <Image style={s.sigImg} src={sp.coordinatorSignature} />
+                ) : approvedAt ? (
                   <>
                     <Text style={s.approval}>Disetujui lewat aplikasi</Text>
                     <Text style={s.approval}>{approvedAt}</Text>

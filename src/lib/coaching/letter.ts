@@ -45,6 +45,11 @@ export function letterTitle(level: SanctionLevel): string {
   return `Surat Peringatan ${ORDINAL[level]} (${level.toUpperCase()})`;
 }
 
+/** Tanda tangan gambar sebagai data URL PNG/JPG (format yang bisa dirender PDF), maksimal ±300 KB. */
+export function isSignatureDataUrl(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 400_000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v);
+}
+
 export function ownerRole(sp: { letter: SpLetter }): string {
   return sp.letter.unit ? `Owner ${sp.letter.unit}` : "Owner";
 }
