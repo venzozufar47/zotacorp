@@ -41,7 +41,10 @@ export interface DiscountCampaignLite {
   promoPrice?: number;
   /** Produk yang ikut promo (item_price) atau yang boleh ditebus (tebus_murah). */
   productIds?: string[];
-  /** tebus_murah: produk yang TIDAK dihitung sebagai syarat (mis. produk promo soft opening). */
+  /**
+   * tebus_murah: produk yang TIDAK dihitung sebagai syarat (mis. produk promo soft opening).
+   * percent / nominal: produk yang TIDAK didiskon (mis. minuman, lilin); bila terisi, baris custom pun tak didiskon.
+   */
   excludedProductIds?: string[];
   /**
    * item_price: produk yang HANYA boleh dibeli dengan voucher kampanye ini (tak bisa dibeli normal / lewat tebus murah,
@@ -308,6 +311,18 @@ export function applyDiscount(
   };
 }
 
+/**
+ * Belanja yang boleh dikenai diskon persen/nominal. Tanpa pengecualian: seluruh nota. Dengan pengecualian: hanya baris
+ * katalog di `lines` (tanpa custom, ready cake, dan yang sudah didiskon manual) yang produknya tidak dikecualikan.
+ */
+function discountBase(c: DiscountCampaignLite, grossTotal: number, lines: PromoLine[] | undefined): number {
+  if (!c.excludedProductIds?.length) return grossTotal;
+  const excluded = new Set(c.excludedProductIds);
+  let base = 0;
+  for (const l of lines ?? []) if (l.productId && !excluded.has(l.productId)) base += l.unitPrice * l.qty;
+  return Math.min(base, grossTotal);
+}
+
 // ───────────────────────── Jadwal & pemilihan ─────────────────────────
 
 export interface CampaignSchedule {
@@ -396,14 +411,14 @@ export function pickBestCampaign<C extends PickableCampaign>(
       itemCampaigns.push(c);
       continue;
     }
-    const r = applyDiscount(grossTotal, c);
+    const r = applyDiscount(discountBase(c, grossTotal, lines), c);
     if (r.discountAmount <= 0) continue;
     if (
       !best ||
       r.discountAmount > best.discountAmount ||
       (r.discountAmount === best.discountAmount && c.createdAt > best.campaign.createdAt)
     ) {
-      best = { campaign: c, finalTotal: r.finalTotal, discountAmount: r.discountAmount };
+      best = { campaign: c, finalTotal: grossTotal - r.discountAmount, discountAmount: r.discountAmount };
     }
   }
   const items = computeItemPromos(itemCampaigns, grossTotal, lines, vouchers, people);

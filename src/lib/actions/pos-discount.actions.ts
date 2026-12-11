@@ -406,12 +406,13 @@ export async function saveDiscountCampaign(input: CampaignInput): Promise<Action
   const groupId = input.groupId;
   const { data: existing } = await supabase
     .from("pos_discount_campaigns" as never)
-    .select("id, bank_account_id, kind")
+    .select("id, bank_account_id, kind, excluded_product_ids")
     .eq("group_id", groupId);
-  const have = (existing ?? []) as { id: string; bank_account_id: string; kind: string }[];
+  const have = (existing ?? []) as { id: string; bank_account_id: string; kind: string; excluded_product_ids: string[] | null }[];
   if (have.length === 0) return { ok: false, error: "Kampanye tidak ditemukan" };
-  if (have.some((h) => isItemPromoKind(h.kind as DiscountKind)))
-    return { ok: false, error: "Promo per item hanya bisa dijeda/diaktifkan di sini; ubah lewat developer." };
+  // Daftar produknya per cabang dan tak bisa diatur di formulir; cabang baru akan terdiskon tanpa pengecualian.
+  if (have.some((h) => isItemPromoKind(h.kind as DiscountKind) || h.excluded_product_ids?.length))
+    return { ok: false, error: "Promo dengan produk tertentu hanya bisa dijeda/diaktifkan di sini; ubah lewat developer." };
 
   // Cabang yang dilepas: tolak bila sudah dipakai penjualan (riwayat HPP/omzet harus tetap utuh).
   const removing = have.filter((h) => !accountIds.includes(h.bank_account_id));
@@ -495,7 +496,8 @@ async function planRetro(campaignId: string): Promise<RetroPlan | { error: strin
   const campaign = mapCampaign(campRaw as unknown as CampaignRow);
   if (campaign.mode === "kasir")
     return { error: "Kampanye \"kasir memilih\" tidak bisa diterapkan ulang otomatis: pilihannya ada di kasir." };
-  if (isItemPromoKind(campaign.kind)) return { error: "Promo per item tidak bisa diterapkan ke penjualan lama." };
+  if (isItemPromoKind(campaign.kind) || campaign.excludedProductIds.length > 0)
+    return { error: "Promo dengan produk tertentu tidak bisa diterapkan ke penjualan lama." };
 
   const { data: salesRaw } = await supabase
     .from("pos_sales")
