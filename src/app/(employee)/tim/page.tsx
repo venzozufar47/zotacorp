@@ -227,7 +227,7 @@ export default async function TeamPage({
     <div className="space-y-4">
       <PageHeader title="Tim saya" subtitle={`${members.length} anggota`} />
       {spToSign > 0 && (
-        <TeamAlertLink href="/tim?bagian=catatan">{spToSign} surat SP menunggu tanda tanganmu</TeamAlertLink>
+        <TeamAlertLink href="/tim?bagian=catatan">{spToSign} surat SP menunggu persetujuanmu</TeamAlertLink>
       )}
       <TeamBriefingCard
         branches={myBranches.length > 0 ? myBranches.join(" & ") : "Semua cabang"}

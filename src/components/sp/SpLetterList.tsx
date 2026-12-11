@@ -20,11 +20,11 @@ export function SpLetterList({ letters }: { letters: SpLetterListItem[] }) {
                 </span>
                 <span className="block text-[11px] text-muted-foreground">
                   {formatDateID(l.createdAt)}
-                  {l.needsMySignature ? "" : l.fullySigned ? " · lengkap" : " · menunggu tanda tangan"}
+                  {l.needsMySignature ? "" : l.fullySigned ? " · lengkap" : " · menunggu persetujuan"}
                 </span>
               </span>
               {l.needsMySignature && (
-                <span className="rounded-full bg-warning/40 px-2 py-0.5 text-[10.5px] font-bold">Tanda tangani</span>
+                <span className="rounded-full bg-warning/40 px-2 py-0.5 text-[10.5px] font-bold">Setujui</span>
               )}
               <ChevronRight size={16} className="text-muted-foreground" aria-hidden />
             </Link>

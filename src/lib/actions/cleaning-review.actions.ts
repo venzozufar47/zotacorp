@@ -394,6 +394,8 @@ export interface CoachingNoteRow {
   employeeAcceptance: "menerima" | "menerima_keberatan" | null;
   /** Punya surat bertanda tangan → bisa dibuka di `/sp/[id]`. */
   hasLetter: boolean;
+  /** Surat menunggu persetujuan koordinator, belum terlihat oleh penerima. */
+  awaitingSignature: boolean;
 }
 
 /**
@@ -489,9 +491,11 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
   const { data } = await supabase
     .from("employee_coaching_notes")
     .select(
-      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name)"
+      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, coordinator_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name)"
     )
     .eq("user_id", user.id)
+    // Surat SP baru tampil setelah koordinator menyetujui (admin melewati RLS, jadi disaring juga di sini).
+    .or("letter.is.null,coordinator_signed_at.not.is.null")
     .order("created_at", { ascending: false })
     .limit(50);
   type Row = {
@@ -509,6 +513,7 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
     employee_response: string | null;
     employee_acceptance: "menerima" | "menerima_keberatan" | null;
     owner_signed_at: string | null;
+    coordinator_signed_at: string | null;
     author: { full_name?: string } | null;
   };
   const now = Date.now();
@@ -533,6 +538,7 @@ export async function listMyCoachingNotes(): Promise<MyCoachingNote[]> {
     employeeResponse: n.employee_response,
     employeeAcceptance: n.employee_acceptance,
     hasLetter: n.owner_signed_at !== null,
+    awaitingSignature: n.owner_signed_at !== null && n.coordinator_signed_at === null,
     authorName:
       (n.author as { full_name?: string } | null)?.full_name ?? null,
   }));
@@ -610,7 +616,7 @@ export async function listSpEntries(opts?: {
   let query = supabase
     .from("employee_coaching_notes")
     .select(
-      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name), subject:profiles!employee_coaching_notes_user_id_fkey(full_name)"
+      "id, user_id, body, context, created_at, acknowledged_at, period_from, period_to, sp_level, sop_reference, valid_until, employee_response, employee_acceptance, owner_signed_at, coordinator_signed_at, author:profiles!employee_coaching_notes_author_id_fkey(full_name), subject:profiles!employee_coaching_notes_user_id_fkey(full_name)"
     )
     .order("created_at", { ascending: false });
   if (!opts?.includePlain) query = query.not("sp_level", "is", null);
@@ -640,6 +646,7 @@ export async function listSpEntries(opts?: {
     employee_response: string | null;
     employee_acceptance: "menerima" | "menerima_keberatan" | null;
     owner_signed_at: string | null;
+    coordinator_signed_at: string | null;
     author: { full_name?: string } | null;
     subject: { full_name?: string } | null;
   };
@@ -659,6 +666,7 @@ export async function listSpEntries(opts?: {
     employeeResponse: n.employee_response,
     employeeAcceptance: n.employee_acceptance,
     hasLetter: n.owner_signed_at !== null,
+    awaitingSignature: n.owner_signed_at !== null && n.coordinator_signed_at === null,
     authorName: n.author?.full_name ?? null,
   }));
   return { ok: true, data: rows };

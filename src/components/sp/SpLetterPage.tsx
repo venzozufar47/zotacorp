@@ -5,25 +5,31 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SignaturePad } from "@/components/employment-contracts/SignaturePad";
 import { signSpLetter, type SpLetterView } from "@/lib/actions/sp-letter.actions";
-import { letterTitle, validityText } from "@/lib/coaching/letter";
+import { letterTitle, ownerRole, validityText } from "@/lib/coaching/letter";
 import { formatDateID } from "@/lib/utils/date-formats";
 import { downloadBlob, slugify } from "@/lib/export/excelSheet";
-import { signatureToDataUrl } from "./signature";
 
-function Signature({ role, name, image }: { role: string; name: string; image: string | null }) {
+/** "11 Des 2026, 09.30 WIB" */
+export function approvalTime(iso: string): string {
+  const time = new Date(iso).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
+  return `${time} WIB`;
+}
+
+function Signature({ role, name, children }: { role: string; name: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1 text-center">
       <p>{role}</p>
       {/* Latar putih tetap: tinta tanda tangan gelap, harus terbaca di tema apa pun. */}
       <div className="flex h-24 items-center justify-center rounded-lg border border-border bg-white">
-        {image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={image} alt={`Tanda tangan ${name}`} className="max-h-20 max-w-full object-contain" />
-        ) : (
-          <span className="text-xs text-muted-foreground">Belum tanda tangan</span>
-        )}
+        {children}
       </div>
       <p className="font-semibold">{name}</p>
     </div>
@@ -32,18 +38,16 @@ function Signature({ role, name, image }: { role: string; name: string; image: s
 
 export function SpLetterPage({ sp }: { sp: SpLetterView }) {
   const router = useRouter();
-  const [signature, setSignature] = useState<Blob | null>(null);
   const [signing, setSigning] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const complete = !!sp.ownerSignature && !!sp.coordinatorSignature;
+  const complete = !!sp.ownerSignature && !!sp.coordinatorSignedAt;
 
   async function sign() {
-    if (!signature) return toast.error("Bubuhkan tanda tangan dulu");
     setSigning(true);
     try {
-      const res = await signSpLetter(sp.id, await signatureToDataUrl(signature));
+      const res = await signSpLetter(sp.id);
       if (!res.ok) return toast.error(res.error);
-      toast.success("Tanda tangan tersimpan");
+      toast.success("Surat disetujui dan dikirim ke karyawan");
       router.refresh();
     } finally {
       setSigning(false);
@@ -57,7 +61,10 @@ export function SpLetterPage({ sp }: { sp: SpLetterView }) {
         import("@react-pdf/renderer"),
         import("./SpLetterPdfDocument"),
       ]);
-      const blob = await pdf(<SpLetterPdfDocument sp={sp} />).toBlob();
+      const blob = await pdf(<SpLetterPdfDocument
+          sp={sp}
+          approvedAt={sp.coordinatorSignedAt ? approvalTime(sp.coordinatorSignedAt) : null}
+        />).toBlob();
       downloadBlob(blob, `${sp.level.toUpperCase()}-${slugify(sp.userName)}.pdf`);
     } catch (err) {
       console.error("SP PDF generation failed", err);
@@ -121,27 +128,40 @@ export function SpLetterPage({ sp }: { sp: SpLetterView }) {
         </section>
 
         <div className="grid grid-cols-2 gap-4 pt-2">
-          <Signature role={sp.coordinatorRole} name={sp.coordinatorName ?? "-"} image={sp.coordinatorSignature} />
-          <Signature role="Owner" name={sp.ownerName} image={sp.ownerSignature} />
+          {sp.coordinatorName && (
+            <Signature role={sp.coordinatorRole} name={sp.coordinatorName}>
+              {/* Latar kotak putih tetap, jadi teksnya pakai warna gelap tetap juga. */}
+              <span className="px-2 text-xs text-neutral-700">
+                {sp.coordinatorSignedAt ? `Disetujui lewat aplikasi, ${approvalTime(sp.coordinatorSignedAt)}` : "Belum menyetujui"}
+              </span>
+            </Signature>
+          )}
+          <Signature role={ownerRole(sp)} name={sp.ownerName}>
+            {sp.ownerSignature && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={sp.ownerSignature} alt={`Tanda tangan ${sp.ownerName}`} className="max-h-20 max-w-full object-contain" />
+            )}
+          </Signature>
         </div>
       </article>
 
       {sp.canSign && (
-        <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
-          <p className="text-sm font-semibold">Tanda tanganmu sebagai {sp.coordinatorRole.toLowerCase()}</p>
-          <SignaturePad onBlob={setSignature} disabled={signing} />
-          <Button onClick={sign} loading={signing} className="w-full">
-            Tanda tangani surat
+        <div className="space-y-2">
+          <Button onClick={sign} loading={signing} className="h-12 w-full">
+            Setuju &amp; tanda tangani
           </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            Namamu dan waktu persetujuan tercatat di surat, lalu surat dikirim ke {sp.userName}.
+          </p>
         </div>
       )}
 
-      <Button variant="outline" className="w-full" onClick={download} loading={downloading} disabled={!complete}>
+      <Button variant="outline" className="w-full" onClick={download} loading={downloading} disabled={!sp.canDownload}>
         <Download size={16} /> Unduh PDF
       </Button>
       {!complete && (
         <p className="text-center text-xs text-muted-foreground">
-          PDF bisa diunduh setelah Owner dan koordinator tanda tangan.
+          {sp.userName} belum bisa melihat surat ini sampai {sp.coordinatorName ?? "koordinator"} menyetujui.
         </p>
       )}
     </div>

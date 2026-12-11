@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,9 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SignaturePad } from "@/components/employment-contracts/SignaturePad";
-import { createSpLetter, defaultSpSigner, type SpSigner } from "@/lib/actions/sp-letter.actions";
 import {
+  createSpLetter,
+  getSpContext,
+  type SpContext,
+  type SpSigner,
+} from "@/lib/actions/sp-letter.actions";
+import {
+  atasanTitle,
   defaultLetter,
   letterTitle,
   parseLetter,
@@ -18,51 +23,58 @@ import {
   type SanctionLevel,
   type SpLetter,
 } from "@/lib/coaching/letter";
-import { signatureToDataUrl } from "./signature";
 
 const lines = (list: string[]) => list.join("\n");
 
-/** Form SP yang urutannya sama dengan suratnya: pembuka, A, B, C, tanda tangan. */
+/** Nilai pilihan "tanpa koordinator" di daftar penanda tangan. */
+const OWNER_ONLY = "owner";
+
+/** Form SP yang urutannya sama dengan suratnya: pembuka, A, B, C, persetujuan. */
 export function SpLetterForm({
   userId,
   level,
-  signers,
   onIssued,
 }: {
   userId: string;
   level: SanctionLevel;
-  signers: SpSigner[];
   onIssued: () => void;
 }) {
-  const [prevLevel, setPrevLevel] = useState(level);
-  const [pembuka, setPembuka] = useState(() => defaultLetter(level).pembuka);
-  const [dasar, setDasar] = useState<SpLetter["dasar"]>([{ judul: "", uraian: "" }]);
+  const [loaded, setLoaded] = useState<{ userId: string; context: SpContext } | null>(null);
+  const [picked, setPicked] = useState<{ userId: string; id: string } | null>(null);
+  const context = loaded?.userId === userId ? loaded.context : null;
+  const signerId =
+    picked?.userId === userId
+      ? picked.id
+      : (context?.defaultSignerId ?? (context?.ownerOnlyAllowed ? OWNER_ONLY : ""));
+  const selected = context?.signers.find((s) => s.userId === signerId);
+  const atasan = selected ? atasanTitle(selected.role) : signerId === OWNER_ONLY ? null : "Koordinator Toko";
+  const defaults = defaultLetter(level, { unit: context?.unit, atasan });
+
+  const [seen, setSeen] = useState(defaults);
+  const [pembuka, setPembuka] = useState(defaults.pembuka);
+  const [dasar, setDasar] = useState<SpLetter["dasar"]>(defaults.dasar);
   const [bukti, setBukti] = useState("");
-  const [perbaikan, setPerbaikan] = useState(() => defaultLetter(level).perbaikan);
-  const [konsekuensi, setKonsekuensi] = useState(() => lines(defaultLetter(level).konsekuensi));
+  const [perbaikan, setPerbaikan] = useState(defaults.perbaikan);
+  const [konsekuensi, setKonsekuensi] = useState(lines(defaults.konsekuensi));
   const [sopReference, setSopReference] = useState("");
-  const [signerFor, setSignerFor] = useState("");
-  const [signerId, setSignerId] = useState("");
-  const [signature, setSignature] = useState<Blob | null>(null);
-  // Dinaikkan setelah terbit supaya kanvas tanda tangan kosong lagi.
-  const [round, setRound] = useState(0);
   const [saving, setSaving] = useState(false);
 
-  // Ganti tingkat: teks bawaan ikut berganti, teks yang sudah diubah dibiarkan.
-  if (prevLevel !== level) {
-    const before = defaultLetter(prevLevel);
-    const after = defaultLetter(level);
-    if (pembuka === before.pembuka) setPembuka(after.pembuka);
-    if (konsekuensi === lines(before.konsekuensi)) setKonsekuensi(lines(after.konsekuensi));
-    setPrevLevel(level);
+  // Tingkat, unit, atau atasan berganti: teks bawaan ikut berganti, teks yang sudah diubah dibiarkan.
+  if (
+    seen.pembuka !== defaults.pembuka ||
+    seen.perbaikan !== defaults.perbaikan ||
+    lines(seen.konsekuensi) !== lines(defaults.konsekuensi)
+  ) {
+    if (pembuka === seen.pembuka) setPembuka(defaults.pembuka);
+    if (perbaikan === seen.perbaikan) setPerbaikan(defaults.perbaikan);
+    if (konsekuensi === lines(seen.konsekuensi)) setKonsekuensi(lines(defaults.konsekuensi));
+    setSeen(defaults);
   }
 
-  // Ganti karyawan: pilih koordinator cabangnya sebagai penanda tangan awal.
-  if (signerFor !== userId) {
-    setSignerFor(userId);
-    setSignerId("");
-    if (userId) void defaultSpSigner(userId).then((id) => id && setSignerId((cur) => cur || id));
-  }
+  useEffect(() => {
+    if (!userId) return;
+    void getSpContext(userId).then((c) => c && setLoaded({ userId, context: c }));
+  }, [userId]);
 
   function setPoint(i: number, patch: Partial<SpLetter["dasar"][number]>) {
     setDasar((list) => list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
@@ -72,8 +84,7 @@ export function SpLetterForm({
     if (!userId) return toast.error("Pilih karyawan dulu");
     const parsed = parseLetter({ pembuka, dasar, bukti, perbaikan, konsekuensi: konsekuensi.split("\n") });
     if (!parsed.ok) return toast.error(parsed.error);
-    if (!signerId) return toast.error("Pilih koordinator yang ikut tanda tangan");
-    if (!signature) return toast.error("Bubuhkan tanda tangan Owner");
+    if (!signerId) return toast.error("Pilih koordinator yang menyetujui");
     setSaving(true);
     try {
       const res = await createSpLetter({
@@ -81,29 +92,28 @@ export function SpLetterForm({
         level,
         letter: parsed.letter,
         sopReference,
-        coordinatorId: signerId,
-        ownerSignature: await signatureToDataUrl(signature),
+        coordinatorId: signerId === OWNER_ONLY ? null : signerId,
       });
       if (!res.ok) return toast.error(res.error);
-      toast.success("Surat terbit. Menunggu tanda tangan koordinator.");
-      const fresh = defaultLetter(level);
+      toast.success(
+        signerId === OWNER_ONLY
+          ? "Surat terbit dan terkirim ke karyawan."
+          : "Surat terbit. Dikirim ke karyawan setelah disetujui."
+      );
+      const fresh = defaultLetter(level, { unit: context?.unit, atasan });
       setPembuka(fresh.pembuka);
-      setDasar([{ judul: "", uraian: "" }]);
+      setDasar(fresh.dasar);
       setBukti("");
       setPerbaikan(fresh.perbaikan);
       setKonsekuensi(lines(fresh.konsekuensi));
       setSopReference("");
-      setSignature(null);
-      setRound((r) => r + 1);
       onIssued();
     } finally {
       setSaving(false);
     }
   }
 
-  const available = signers.filter((s) => s.userId !== userId);
-  const signerLabel = (s: SpSigner) => `${s.name} · ${s.role} ${s.branch}`;
-  const selected = available.find((s) => s.userId === signerId);
+  const signerLabel = (s: SpSigner) => [`${s.name} · ${s.role}`, s.branch].filter(Boolean).join(" ");
 
   return (
     <div className="space-y-5 border-t border-border pt-4">
@@ -188,24 +198,23 @@ export function SpLetterForm({
       </div>
 
       <div>
-        <Label>Koordinator yang ikut tanda tangan</Label>
-        <Select value={signerId} onValueChange={(v) => v && setSignerId(v)}>
+        <Label>Yang menyetujui</Label>
+        <Select value={signerId} onValueChange={(v) => v && setPicked({ userId, id: v })}>
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Pilih koordinator">{selected ? signerLabel(selected) : undefined}</SelectValue>
+            <SelectValue placeholder={userId ? "Pilih penanda tangan" : "Pilih karyawan dulu"}>
+              {selected ? signerLabel(selected) : signerId === OWNER_ONLY ? "Owner saja" : undefined}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {available.map((s) => (
+            {context?.signers.map((s) => (
               <SelectItem key={s.userId} value={s.userId}>
                 {signerLabel(s)}
               </SelectItem>
             ))}
+            {context?.ownerOnlyAllowed && <SelectItem value={OWNER_ONLY}>Owner saja</SelectItem>}
           </SelectContent>
         </Select>
-      </div>
-
-      <div>
-        <Label>Tanda tangan Owner</Label>
-        <SignaturePad key={round} onBlob={setSignature} disabled={saving} />
+        <p className="mt-1 text-xs text-muted-foreground">Tanda tangan Owner terpasang otomatis saat terbit.</p>
       </div>
 
       <Button onClick={submit} loading={saving} className="w-full">

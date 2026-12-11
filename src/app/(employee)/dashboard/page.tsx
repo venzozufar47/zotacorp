@@ -360,8 +360,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
           href={`/sp/${l.id}`}
           tone="warn"
           icon={<FileSignature size={20} />}
-          title={`Surat SP ${l.userName} menunggu tanda tanganmu`}
-          body="Ketuk untuk membaca dan menandatangani."
+          title={`Surat SP ${l.userName} menunggu persetujuanmu`}
+          body="Ketuk untuk membaca, lalu setujui."
         />
       ))}
 

@@ -16,7 +16,6 @@ import {
   type SpLevel,
   type SpOverviewRow,
 } from "@/lib/actions/cleaning-review.actions";
-import type { SpSigner } from "@/lib/actions/sp-letter.actions";
 import { SpLetterForm } from "@/components/sp/SpLetterForm";
 import { isSanctionLevel } from "@/lib/coaching/letter";
 import { PLAIN_NOTE_LABEL, SP_LEVEL_LABEL } from "@/lib/coaching/constants";
@@ -49,7 +48,11 @@ function EntryRow({ r }: { r: SpOverviewRow }) {
       <p className="text-xs text-muted-foreground">
         {dateLabel(r.createdAt)} · oleh {r.authorName ?? "—"}
         {r.validUntil ? ` · berlaku sampai ${dateLabel(r.validUntil)}` : ""}
-        {r.acknowledgedAt ? ` · dibaca ${dateLabel(r.acknowledgedAt)}` : " · belum dibaca"}
+        {r.awaitingSignature
+          ? " · belum dikirim, menunggu persetujuan koordinator"
+          : r.acknowledgedAt
+            ? ` · dibaca ${dateLabel(r.acknowledgedAt)}`
+            : " · belum dibaca"}
       </p>
       <p className="whitespace-pre-wrap">{r.body}</p>
       {r.hasLetter && (
@@ -75,12 +78,10 @@ export function SpAdminClient({
   active,
   recent,
   employees,
-  signers,
 }: {
   active: SpOverviewRow[];
   recent: SpOverviewRow[];
   employees: { id: string; name: string }[];
-  signers: SpSigner[];
 }) {
   const router = useRouter();
   const [userId, setUserId] = useState("");
@@ -170,7 +171,6 @@ export function SpAdminClient({
             <SpLetterForm
               userId={userId}
               level={spLevel}
-              signers={signers}
               onIssued={() => router.refresh()}
             />
           ) : (

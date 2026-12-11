@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { getCurrentRole } from "@/lib/supabase/cached";
 import { createClient } from "@/lib/supabase/server";
 import { listSpEntries } from "@/lib/actions/cleaning-review.actions";
-import { listSpSigners } from "@/lib/actions/sp-letter.actions";
 import { SpAdminClient } from "@/components/admin/sp/SpAdminClient";
 
 /**
@@ -17,7 +16,7 @@ export default async function AdminSpPage() {
   if (role !== "admin") redirect("/dashboard");
 
   const supabase = await createClient();
-  const [activeRes, recentRes, employeesRes, signers] = await Promise.all([
+  const [activeRes, recentRes, employeesRes] = await Promise.all([
     listSpEntries({ onlyActive: true }),
     listSpEntries({ days: 365, includePlain: true }),
     supabase
@@ -26,7 +25,6 @@ export default async function AdminSpPage() {
       .eq("role", "employee")
       .eq("is_active", true)
       .order("full_name", { ascending: true }),
-    listSpSigners(),
   ]);
 
   return (
@@ -39,7 +37,6 @@ export default async function AdminSpPage() {
         </p>
       </div>
       <SpAdminClient
-        signers={signers}
         active={activeRes.ok ? activeRes.data ?? [] : []}
         recent={recentRes.ok ? recentRes.data ?? [] : []}
         employees={(employeesRes.data ?? []).map((e) => ({ id: e.id, name: e.full_name }))}

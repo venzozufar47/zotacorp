@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultLetter, isSignatureDataUrl, letterSummary, parseLetter } from "./letter.ts";
+import { defaultLetter, letterSummary, parseLetter, unitName } from "./letter.ts";
 
 const filled = { ...defaultLetter("sp1"), dasar: [{ judul: "Kedisiplinan waktu", uraian: "Sering telat" }] };
 
@@ -17,8 +17,11 @@ test("dasar penerbitan wajib punya judul dan uraian", () => {
   assert.equal(parseLetter(null).ok, false);
 });
 
-test("tanda tangan hanya data URL PNG/JPG", () => {
-  assert.equal(isSignatureDataUrl("data:image/png;base64,iVBORw0KGgo="), true);
-  assert.equal(isSignatureDataUrl("data:image/webp;base64,AAAA"), false);
-  assert.equal(isSignatureDataUrl("https://contoh.test/ttd.png"), false);
+test("istilah mengikuti unit bisnis dan atasan", () => {
+  const kp = defaultLetter("sp1", { unit: "Haengbocake", atasan: "Kepala Produksi" });
+  assert.match(kp.pembuka, /keputusan Kepala Produksi setelah berdiskusi dengan Owner Haengbocake/);
+  const yeobo = defaultLetter("sp1", { unit: unitName("Yeobo Space"), atasan: null });
+  assert.match(yeobo.pembuka, /keputusan Owner Yeobo Space\./);
+  assert.doesNotMatch(yeobo.pembuka + yeobo.perbaikan, /Haengbocake|Koordinator/);
+  assert.equal(unitName("Haengbocake Pare"), "Haengbocake");
 });

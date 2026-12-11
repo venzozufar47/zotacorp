@@ -1,7 +1,7 @@
 /* PDF Surat Peringatan — @react-pdf/renderer (bukan DOM). */
 
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { letterTitle, validityText } from "@/lib/coaching/letter";
+import { letterTitle, ownerRole, validityText } from "@/lib/coaching/letter";
 import { formatDateID } from "@/lib/utils/date-formats";
 import type { SpLetterView } from "@/lib/actions/sp-letter.actions";
 
@@ -19,7 +19,9 @@ const s = StyleSheet.create({
   bold: { fontFamily: "Times-Bold" },
   sigRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 24 },
   sigCell: { width: "42%", alignItems: "center" },
-  sigImg: { height: 70, width: 150, objectFit: "contain", marginVertical: 4 },
+  sigImg: { height: 70, width: 150, objectFit: "contain" },
+  sigBand: { height: 78, width: "100%", alignItems: "center", justifyContent: "center" },
+  approval: { fontSize: 9, textAlign: "center" },
   sigName: { borderTopWidth: 1, width: "100%", textAlign: "center", paddingTop: 3, fontFamily: "Times-Bold" },
 });
 
@@ -32,18 +34,18 @@ function Item({ marker, children }: { marker: string; children: React.ReactNode 
   );
 }
 
-function Signature({ role, name, image }: { role: string; name: string; image: string }) {
+function Signature({ role, name, children }: { role: string; name: string; children: React.ReactNode }) {
   return (
     <View style={s.sigCell}>
       <Text>{role}</Text>
-      {/* eslint-disable-next-line jsx-a11y/alt-text */}
-      <Image style={s.sigImg} src={image} />
+      <View style={s.sigBand}>{children}</View>
       <Text style={s.sigName}>{name}</Text>
     </View>
   );
 }
 
-export function SpLetterPdfDocument({ sp }: { sp: SpLetterView }) {
+/** `approvedAt` = waktu persetujuan koordinator yang sudah diformat; null = belum, kolomnya dikosongkan. */
+export function SpLetterPdfDocument({ sp, approvedAt }: { sp: SpLetterView; approvedAt: string | null }) {
   const meta: [string, string][] = [
     ["Nama", sp.userName],
     ["Cabang", sp.branch ?? "-"],
@@ -88,12 +90,22 @@ export function SpLetterPdfDocument({ sp }: { sp: SpLetterView }) {
           ))}
 
           <View style={s.sigRow}>
-            <Signature
-              role={sp.coordinatorRole}
-              name={sp.coordinatorName ?? "-"}
-              image={sp.coordinatorSignature!}
-            />
-            <Signature role="Owner" name={sp.ownerName} image={sp.ownerSignature!} />
+            {sp.coordinatorName ? (
+              <Signature role={sp.coordinatorRole} name={sp.coordinatorName}>
+                {approvedAt ? (
+                  <>
+                    <Text style={s.approval}>Disetujui lewat aplikasi</Text>
+                    <Text style={s.approval}>{approvedAt}</Text>
+                  </>
+                ) : null}
+              </Signature>
+            ) : (
+              <View style={s.sigCell} />
+            )}
+            <Signature role={ownerRole(sp)} name={sp.ownerName}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text */}
+              <Image style={s.sigImg} src={sp.ownerSignature!} />
+            </Signature>
           </View>
         </View>
       </Page>
