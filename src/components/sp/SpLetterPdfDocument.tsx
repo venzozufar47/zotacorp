@@ -1,9 +1,12 @@
 /* PDF Surat Peringatan — @react-pdf/renderer (bukan DOM). */
 
-import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Font, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { letterTitle, ownerRole, validityText } from "@/lib/coaching/letter";
 import { formatDateID } from "@/lib/utils/date-formats";
 import type { SpLetterView } from "@/lib/actions/sp-letter.actions";
+
+// Pemenggalan bawaan memakai aturan bahasa Inggris ("sehing-ga"); matikan.
+Font.registerHyphenationCallback((word) => [word]);
 
 const s = StyleSheet.create({
   page: { paddingVertical: 46, paddingHorizontal: 58, fontSize: 11, lineHeight: 1.35, fontFamily: "Times-Roman" },
