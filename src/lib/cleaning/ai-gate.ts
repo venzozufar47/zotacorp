@@ -9,17 +9,19 @@
  *  - jelas melanggar        → BLOKIR (`block` terisi; foto tidak disimpan)
  *  - tak terbaca / AI gagal → LOLOS, tapi ditandai `needsReview` (masuk antrean tinjauan manusia)
  *  - jelas memenuhi         → lolos
+ * Khusus meteran: angka yang naik secara mencurigakan (lihat `meter-check.ts`) lolos ke tinjauan.
  * Khusus AC: foto yang tidak MEMBUKTIKAN AC mati (jauh, tak jelas, bukan AC) juga diblokir dengan
  * alasannya; hanya gangguan AI yang diloloskan ke tinjauan.
  */
 
 import { readAcState } from "@/lib/ai/ac-state";
 import { readMeterKwh } from "@/lib/ai/meter-reading";
+import { isMeterReadingSuspicious } from "@/lib/cleaning/meter-check";
 import type { createAdminClient } from "@/lib/actions/_supabase-admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export type AiGate = { kind: "meter_kwh"; minKwh: number } | { kind: "ac_off" | "ac_off_louver" };
+export type AiGate = { kind: "meter_kwh"; minKwh: number; itemId: string } | { kind: "ac_off" | "ac_off_louver" };
 
 export interface GateOutcome {
   /** Pesan untuk karyawan bila ditolak; null = lolos. */
@@ -44,12 +46,24 @@ export async function getAiGate(admin: Admin, itemId: string): Promise<AiGate | 
   const row = data as { kind: string; min_value: number | string | null };
   if (row.kind === "ac_off" || row.kind === "ac_off_louver") return { kind: row.kind };
   const min = Number(row.min_value);
-  return Number.isFinite(min) && min > 0 ? { kind: "meter_kwh", minKwh: min } : null;
+  return Number.isFinite(min) && min > 0 ? { kind: "meter_kwh", minKwh: min, itemId } : null;
 }
 
 const MIME_BY_EXT: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
 const fmtKwh = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+/** Dua bacaan terakhir titik ini, terbaru dulu. Gagal membaca = kosong (tak menahan karyawan). */
+async function previousReadings(admin: Admin, itemId: string): Promise<number[]> {
+  const { data } = await admin
+    .from("cleaning_task_completions")
+    .select("ai_reading")
+    .eq("item_id", itemId)
+    .not("ai_reading", "is", null)
+    .order("completed_at", { ascending: false })
+    .limit(2);
+  return (data ?? []).map((r) => Number(r.ai_reading));
+}
 
 /** Unduh foto dari storage lalu minta AI membacanya. */
 export async function runAiGate(admin: Admin, gate: AiGate, photoPath: string): Promise<GateOutcome> {
@@ -80,7 +94,8 @@ export async function runAiGate(admin: Admin, gate: AiGate, photoPath: string): 
         patch: { ai_reading: reading.kwh, ai_status: "ok", ai_checked_at: at },
       };
     }
-    return { block: null, needsReview: false, patch: { ai_reading: reading.kwh, ai_status: "ok", ai_checked_at: at } };
+    const needsReview = isMeterReadingSuspicious(reading.kwh, await previousReadings(admin, gate.itemId), gate.minKwh);
+    return { block: null, needsReview, patch: { ai_reading: reading.kwh, ai_status: "ok", ai_checked_at: at } };
   }
   if (reading.status === "error") console.error("[ai-gate] AI gagal:", reading.error);
   return { block: null, needsReview: true, patch: { ai_reading: null, ai_status: reading.status, ai_checked_at: at } };
