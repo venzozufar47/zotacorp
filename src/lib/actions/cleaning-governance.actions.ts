@@ -144,12 +144,54 @@ export async function markChecklistReviewed(input: {
   if (error) return { ok: false, error: error.message };
   if (!data) return { ok: false, error: "SOP tidak ditemukan." };
   const note = input.note?.trim();
+  // Catatan dari pemilik non-admin harus sampai ke admin (Inbox + push); admin yang menulis untuk dirinya
+  // sendiri tidak perlu diberi tahu.
+  const toAdmin = !!note && (await getCurrentRole()) !== "admin";
   await logChecklistRevision(
     supabase,
     input.id,
     gate.userId,
-    note ? `Ditinjau: ${clip(note, 200)}` : "Ditinjau (tanpa perubahan)"
+    note ? `Ditinjau: ${clip(note, 200)}` : "Ditinjau (tanpa perubahan)",
+    toAdmin
   );
+  if (toAdmin && note) await notifyReviewNote({ checklistId: input.id, authorId: gate.userId, note });
+  refresh();
+  return { ok: true };
+}
+
+/** Push ke admin: ada catatan tinjauan SOP baru. Tidak pernah melempar. */
+async function notifyReviewNote(p: { checklistId: string; authorId: string; note: string }): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const [{ data: cl }, { data: who }] = await Promise.all([
+      admin.from("cleaning_checklists").select("name").eq("id", p.checklistId).maybeSingle(),
+      admin.from("profiles").select("full_name, nickname").eq("id", p.authorId).maybeSingle(),
+    ]);
+    const name = who?.nickname?.trim() || who?.full_name || "Pemilik SOP";
+    await sendPushToAdmins({
+      title: `Catatan tinjauan SOP — ${clip(cl?.name ?? "SOP", 40)}`,
+      body: `${name}: ${clip(p.note, 140)}`,
+      url: "/admin",
+    });
+  } catch (err) {
+    console.error("[sop] push catatan tinjauan gagal", err);
+  }
+}
+
+/** Admin menandai catatan tinjauan SOP sudah dibaca — keluar dari Inbox. */
+export async function ackReviewNote(input: { id: string }): Promise<Result> {
+  const gate = await requireAdminUser();
+  if (!gate.ok) return gate;
+  const { data, error } = await createAdminClient()
+    .from("cleaning_checklist_revisions")
+    .update({ acked_at: new Date().toISOString(), acked_by: gate.userId })
+    .eq("id", input.id)
+    .eq("needs_attention", true)
+    .is("acked_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Catatan sudah dibaca atau tidak ditemukan." };
   refresh();
   return { ok: true };
 }

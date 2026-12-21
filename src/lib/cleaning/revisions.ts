@@ -12,7 +12,9 @@ export async function logChecklistRevision(
   supabase: Db,
   checklistId: string | null | undefined,
   changedBy: string | null,
-  summary: string
+  summary: string,
+  /** Catatan yang perlu dibaca admin: muncul di Inbox sampai admin menandainya dibaca. */
+  needsAttention = false
 ): Promise<void> {
   if (!checklistId || !summary.trim()) return;
   try {
@@ -20,6 +22,7 @@ export async function logChecklistRevision(
       checklist_id: checklistId,
       changed_by: changedBy,
       summary: summary.trim().slice(0, 500),
+      needs_attention: needsAttention,
     });
   } catch (err) {
     console.error("[sop] gagal mencatat riwayat perubahan", err);

@@ -30,6 +30,7 @@ export type PendingConfirmationItem = {
     | "subscription"
     | "sop_review"
     | "sop_issue"
+    | "sop_note"
     | "selfie_override"
     | "payslip_issue";
   /** Khusus subscription / SOP: teks panjang ("Jatuh tempo 3 hari lagi"). */
@@ -108,6 +109,7 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
     sopRes,
     issueRes,
     selfieRes,
+    noteRes,
   ] = await Promise.all([
     myReportIds.length === 0
       ? Promise.resolve({ data: [] })
@@ -191,6 +193,16 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
       .gte("date", addDays(todayYmd, -SELFIE_OVERRIDE_INBOX_DAYS))
       .order("date", { ascending: false })
       .limit(50),
+    // Catatan tinjauan SOP dari pemilik non-admin yang belum dibaca admin (migrasi 379).
+    supabase
+      .from("cleaning_checklist_revisions")
+      .select(
+        "id, summary, created_at, changed_by, checklist:cleaning_checklists(name), author:profiles!changed_by(full_name, nickname, avatar_url, avatar_seed)"
+      )
+      .eq("needs_attention", true)
+      .is("acked_at", null)
+      .order("created_at", { ascending: false })
+      .limit(30),
   ]);
 
   type Row = {
@@ -513,6 +525,33 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
     };
   });
 
+  // Catatan yang diketik pemilik SOP saat menandai tinjauan selesai — pengirim sebagai judul.
+  type NoteRow = {
+    id: string;
+    summary: string;
+    created_at: string;
+    changed_by: string | null;
+    checklist: { name?: string | null } | null;
+    author: {
+      full_name: string | null;
+      nickname: string | null;
+      avatar_url: string | null;
+      avatar_seed: string | null;
+    } | null;
+  };
+  const noteItems: PendingConfirmationItem[] = ((noteRes.data ?? []) as unknown as NoteRow[]).map((n) => ({
+    rowId: n.id,
+    kind: "sop_note",
+    hasPerson: true,
+    userId: n.changed_by ?? n.id,
+    employeeName: n.author?.nickname?.trim() || n.author?.full_name || "Pemilik SOP",
+    userAvatarUrl: n.author?.avatar_url ?? null,
+    userAvatarSeed: n.author?.avatar_seed ?? null,
+    date: n.created_at.slice(0, 10),
+    at: n.created_at,
+    detail: `${n.checklist?.name ?? "SOP"}: ${n.summary.replace(/^Ditinjau:\s*/, "")}`,
+  }));
+
   const selfieItems: PendingConfirmationItem[] = (
     (selfieRes.data ?? []) as unknown as (Row & { updated_at: string; selfie_ai_note: string | null })[]
   ).map((r) => ({
@@ -572,6 +611,7 @@ export async function getPendingConfirmations(): Promise<PendingConfirmationItem
     ...registrationItems,
     ...selfieItems,
     ...issueItems,
+    ...noteItems,
     ...sopItems,
     ...subItems,
     ...items,

@@ -9,7 +9,7 @@ import { ArrowRight, ExternalLink, Loader2, SkipForward, X } from "lucide-react"
 import type { PendingConfirmationItem, SubscriptionDetail, SimCardDetail } from "@/lib/actions/pending-confirmations.actions";
 import { CYCLE_LABEL } from "@/lib/subscriptions/types";
 import { renewSubscription } from "@/lib/actions/subscriptions.actions";
-import { markChecklistReviewed, resolveItemIssue } from "@/lib/actions/cleaning-governance.actions";
+import { ackReviewNote, markChecklistReviewed, resolveItemIssue } from "@/lib/actions/cleaning-governance.actions";
 import { recordSimTopup } from "@/lib/actions/sim-cards.actions";
 import { ownerDecideTicket } from "@/lib/actions/tickets.actions";
 import { resolvePayslipDispute } from "@/lib/actions/payslip-disputes.actions";
@@ -373,7 +373,7 @@ function NotifResolver({
 
   // Awalan jenis ("Kendala/masukan SOP — ") sudah tampil di judul popup: jangan diulang.
   const text = (item.detail ?? item.desc).replace("Kendala/masukan SOP — ", "");
-  const linkOnly = !(["subscription", "sop_review", "sop_issue", "sim_card", "ticket", "dispute", "selfie_override"] as string[]).includes(item.kind);
+  const linkOnly = !(["subscription", "sop_review", "sop_issue", "sop_note", "sim_card", "ticket", "dispute", "selfie_override"] as string[]).includes(item.kind);
   let content: React.ReactNode;
 
   switch (item.kind) {
@@ -459,6 +459,36 @@ function NotifResolver({
           >
             {pending && <Loader2 size={14} className="animate-spin" />} Tutup masukan
           </button>
+        </>
+      );
+      break;
+
+    case "sop_note":
+      content = (
+        <>
+          <Body>
+            <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">{text}</p>
+            <p className="text-muted-foreground">
+              Catatan ini ditulis pemilik SOP saat menandai tinjauan selesai. Bila SOP perlu diubah, buka
+              Pengaturan SOP; kalau tidak, cukup tandai sudah dibaca.
+            </p>
+          </Body>
+          <button
+            type="button"
+            disabled={pending}
+            className={`${btnPrimary} w-full`}
+            onClick={() =>
+              run(async () => {
+                const r = await ackReviewNote({ id: item.rowId });
+                return r.ok ? null : r.error;
+              }, "Catatan ditandai sudah dibaca")
+            }
+          >
+            {pending && <Loader2 size={14} className="animate-spin" />} Tandai sudah dibaca
+          </button>
+          <Link href="/admin/cleaning?setup=1" className={`${btnGhost} w-full`}>
+            Buka Pengaturan SOP <ArrowRight size={14} />
+          </Link>
         </>
       );
       break;

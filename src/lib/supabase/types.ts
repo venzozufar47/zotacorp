@@ -3064,24 +3064,33 @@ export type Database = {
       }
       cleaning_checklist_revisions: {
         Row: {
+          acked_at: string | null
+          acked_by: string | null
           changed_by: string | null
           checklist_id: string
           created_at: string
           id: string
+          needs_attention: boolean
           summary: string
         }
         Insert: {
+          acked_at?: string | null
+          acked_by?: string | null
           changed_by?: string | null
           checklist_id: string
           created_at?: string
           id?: string
+          needs_attention?: boolean
           summary: string
         }
         Update: {
+          acked_at?: string | null
+          acked_by?: string | null
           changed_by?: string | null
           checklist_id?: string
           created_at?: string
           id?: string
+          needs_attention?: boolean
           summary?: string
         }
         Relationships: [

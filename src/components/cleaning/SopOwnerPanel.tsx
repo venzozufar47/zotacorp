@@ -157,8 +157,8 @@ function SopCard({ sop, today }: { sop: OwnedSop; today: string }) {
           </button>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Mengubah titik atau standar dilakukan admin di Pengaturan SOP — sampaikan lewat
-          kendala / masukan atau langsung ke admin.
+          Mengubah titik atau standar dilakukan admin di Pengaturan SOP. Catatan tinjauan yang Anda
+          isi akan dikirim ke admin.
         </p>
       </div>
 
