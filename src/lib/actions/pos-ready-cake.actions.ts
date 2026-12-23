@@ -17,6 +17,9 @@ export interface ReadyCakeItem {
   name: string;
   priceIdr: number;
   isDiy: boolean;
+  /** Label base kue dan selai isian dari pesanan; null bila tidak diisi. */
+  baseLabel: string | null;
+  fillingLabel: string | null;
   stage: ReadyCakeStage;
   /** ISO waktu produksi selesai; null selama masih dikerjakan. */
   readyAt: string | null;
@@ -37,7 +40,7 @@ export async function listReadyCakeItems(bankAccountId: string): Promise<ReadyCa
 
   const { data: orders } = await db
     .from("cake_orders" as never)
-    .select("id, customer_name, total_idr, is_diy, status, production_status, production_done_at, created_at")
+    .select("id, customer_name, total_idr, is_diy, base_cake_option_id, filling_option_id, status, production_status, production_done_at, created_at")
     .eq("branch", branch)
     .eq("is_ready_stock", true)
     .not("status", "in", "(cancelled,discarded,done)")
@@ -52,6 +55,8 @@ export async function listReadyCakeItems(bankAccountId: string): Promise<ReadyCa
     customer_name: string;
     total_idr: number;
     is_diy: boolean;
+    base_cake_option_id: string | null;
+    filling_option_id: string | null;
     status: string;
     production_status: string;
     production_done_at: string | null;
@@ -62,20 +67,32 @@ export async function listReadyCakeItems(bankAccountId: string): Promise<ReadyCa
   // Kue siap yang sudah keluar dari stok (diserahkan / dibuang) tidak ditawarkan. Kue lama tanpa catatan masuk
   // (dibuat sebelum SKU stok ada) tetap boleh dijual; stoknya diselaraskan saat transaksi.
   const finished = rows.filter((r) => r.status === "ready" && r.production_status === "done");
-  const { data: exited } =
+  // Opsi nonaktif tetap dibaca: kue lama boleh memakai base / selai yang sudah tidak ditawarkan.
+  const optionIds = [...new Set(rows.flatMap((r) => [r.base_cake_option_id, r.filling_option_id]).filter((id) => id !== null))];
+  const [{ data: exited }, { data: options }] = await Promise.all([
     finished.length > 0
-      ? await db
+      ? db
           .from("pos_stock_movements")
           .select("cake_order_id")
           .eq("bank_account_id", bankAccountId)
           .eq("type", "withdrawal")
           .in("cake_order_id", finished.map((r) => r.id))
-      : { data: [] as { cake_order_id: string | null }[] };
+      : Promise.resolve({ data: [] as { cake_order_id: string | null }[] }),
+    db.from("cake_options" as never).select("id, label").in("id", optionIds),
+  ]);
+  const labelOf = new Map(((options ?? []) as unknown as { id: string; label: string }[]).map((o) => [o.id, o.label]));
   const withdrawn = new Set((exited ?? []).map((r) => r.cake_order_id));
 
   const items: ReadyCakeItem[] = [];
   for (const r of rows) {
-    const base = { id: r.id, name: r.customer_name, priceIdr: r.total_idr, isDiy: r.is_diy };
+    const base = {
+      id: r.id,
+      name: r.customer_name,
+      priceIdr: r.total_idr,
+      isDiy: r.is_diy,
+      baseLabel: (r.base_cake_option_id && labelOf.get(r.base_cake_option_id)) || null,
+      fillingLabel: (r.filling_option_id && labelOf.get(r.filling_option_id)) || null,
+    };
     if (r.status === "ready" && r.production_status === "done") {
       if (withdrawn.has(r.id)) continue;
       items.push({ ...base, stage: "ready", readyAt: r.production_done_at ?? r.created_at });

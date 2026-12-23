@@ -20,6 +20,14 @@ function ageLabel(readyAtIso: string, todayWib: string): string {
   return `${days} hari lalu`;
 }
 
+/** "Base Sponge · Selai Coklat"; bagian yang tidak diisi di pesanan dilewati. */
+function CakeSpec({ item }: { item: ReadyCakeItem }) {
+  const text = [item.baseLabel && `Base ${item.baseLabel}`, item.fillingLabel && `Selai ${item.fillingLabel}`]
+    .filter(Boolean)
+    .join(" · ");
+  return text ? <p className="text-xs text-foreground">{text}</p> : null;
+}
+
 const STAGE_LABEL: Record<Exclude<ReadyCakeStage, "ready">, { text: string; Icon: typeof ChefHat }> = {
   queued: { text: "Antre produksi", Icon: Hourglass },
   baking: { text: "Sedang dibuat baker", Icon: ChefHat },
@@ -127,6 +135,7 @@ export function ReadyCakePicker({
                     {it.name}
                     {it.isDiy && <span className="ml-1.5 text-xs font-medium text-primary">DIY</span>}
                   </p>
+                  <CakeSpec item={it} />
                   <p className="text-xs tabular-nums text-muted-foreground">
                     {rupiah(it.priceIdr)} · {it.readyAt ? ageLabel(it.readyAt, todayWib) : ""}
                   </p>
@@ -159,9 +168,10 @@ export function ReadyCakePicker({
                         {it.name}
                         {it.isDiy && <span className="ml-1.5 text-xs font-medium text-primary">DIY</span>}
                       </p>
+                      <CakeSpec item={it} />
                       <p className="text-xs tabular-nums text-muted-foreground">{rupiah(it.priceIdr)}</p>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
                       <Icon size={13} aria-hidden /> {text}
                     </span>
                   </div>
