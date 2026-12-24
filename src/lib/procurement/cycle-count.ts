@@ -7,7 +7,7 @@
  * Semua bahan terpakai otomatis tersentuh ≥ sebulan sekali, jadi opname penuh rutin tidak diperlukan.
  *
  * Sejak 4 Des 2026 daftar tidak lagi muncul tiap hari kerja, melainkan tiap 3 hari (lihat `opnameSession`) dengan
- * kuota 3x lipat. "Dihitung setiap hari" di atas berarti: setiap sesi opname.
+ * kuota lebih besar (`SESSION_BUDGET`). "Dihitung setiap hari" di atas berarti: setiap sesi opname.
  */
 import type { ProcurementStatus } from "./calc";
 
@@ -31,8 +31,12 @@ export const SESSION_ANCHOR = "2026-12-10";
 /** Titik hitung khusus cabang. Semarang: Owner memajukan sesi 25 Des ke 24 Des 2026; hitungan 3 hari mulai lagi dari situ. */
 export const SESSION_ANCHOR_BY_BRAND: Record<string, string> = { "Haengbocake Semarang": "2026-12-24" };
 export const SESSION_EVERY_DAYS = 3;
-/** Kuota satu sesi = jatah 3 hari (±36 bahan). */
-export const SESSION_BUDGET = DAILY_BUDGET * SESSION_EVERY_DAYS;
+/** Kuota satu sesi (±86 menit). Dinaikkan Owner dari 36 (24 Des 2026) karena opname hanya 3 hari sekali. */
+export const SESSION_BUDGET = 48;
+/** Batas jatah hitung ulang per sesi: tanpa ini bahan yang berulang kali selisih memenuhi daftar tiap sesi. */
+export const RECHECK_SHARE = 1 / 4;
+/** Jatah untuk bahan jatuh tempo yang paling lama tidak dihitung, supaya semua bahan bergiliran. */
+export const ROTATION_SHARE = 1 / 3;
 
 const addDays = (date: string, n: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -58,9 +62,9 @@ export function opnameSession(
 }
 
 /**
- * Tahap 1 (pendataan awal): selama masih ada bahan di resep yang belum pernah dihitung, daftar harian memprioritaskan
- * bahan-bahan itu (biaya pemakaian terbesar dulu) dengan kuota lebih besar. Begitu semuanya pernah dihitung, sistem
- * kembali ke siklus ABC biasa. Hitung ulang karena selisih tetap didahulukan, tetapi dibatasi supaya tidak memakan kuota.
+ * Tahap 1 (pendataan awal): selama bahan yang belum pernah dihitung lebih dari ONBOARDING_BUDGET, daftar memprioritaskan
+ * bahan-bahan itu (biaya pemakaian terbesar dulu). Bila tinggal sedikit (mis. satu bahan baru), bahan itu cukup ikut di
+ * daftar rutin; daftar rutin tidak ditahan. Hitung ulang karena selisih tetap didahulukan, tetapi dibatasi supaya tidak memakan kuota.
  */
 export const ONBOARDING_BUDGET = 20;
 export const ONBOARDING_RECHECK_CAP = 3;
@@ -200,6 +204,8 @@ export interface PlanMaterial {
   status: ProcurementStatus;
   /** Hitungan terakhir melewati toleransi. */
   lastOutOfTolerance: boolean;
+  /** Nilai selisih (rupiah) hitungan terakhir: penentu urutan hitung ulang. */
+  lastVarianceValue?: number;
   /** Kelas masih sementara (bahan baru tanpa data pemakaian). */
   provisional?: boolean;
   /** Bahan dipakai di resep. Bahan di luar resep yang belum pernah dihitung tidak masuk daftar. */
@@ -221,7 +227,7 @@ const MS_DAY = 86_400_000;
 export function buildTodayPlan(allMaterials: PlanMaterial[], nowMs: number, budget = DAILY_BUDGET): PlanItem[] {
   // "Perlu diopname" = ada di resep, atau sudah punya riwayat hitung. Selain itu tidak masuk daftar.
   const materials = allMaterials.filter((m) => m.inRecipe !== false || m.everCounted);
-  const onboarding = materials.some((m) => m.everCounted === false);
+  const onboarding = materials.filter((m) => m.everCounted === false).length > ONBOARDING_BUDGET;
   const daysSince = (iso: string | null) => (iso ? Math.max(0, (nowMs - Date.parse(iso)) / MS_DAY) : Number.POSITIVE_INFINITY);
 
   const daily = new Set(
@@ -243,7 +249,7 @@ export function buildTodayPlan(allMaterials: PlanMaterial[], nowMs: number, budg
     const since = daysSince(m.lastCountBeforeToday);
     if (m.lastOutOfTolerance && m.lastCountBeforeToday) {
       reasons.push("hitung_ulang");
-      priority = Math.min(priority, 0);
+      priority = Math.min(priority, 5);
     }
     if (daily.has(m.id)) {
       reasons.push("harian");
@@ -277,21 +283,38 @@ export function buildTodayPlan(allMaterials: PlanMaterial[], nowMs: number, budg
         b.ratio - a.ratio ||
         b.m.usageCost - a.m.usageCost
     );
+  const slots = Math.max(0, (onboarding ? Math.max(ONBOARDING_BUDGET, budget) : budget) - doneFirst.length);
+  const picked = new Map<string, Cand>();
+  const take = (list: Cand[], max = slots) => {
+    let n = 0;
+    for (const c of list) {
+      if (picked.size >= slots || n >= max) return;
+      if (picked.has(c.m.id)) continue;
+      picked.set(c.m.id, c);
+      n++;
+    }
+  };
+  // Selisih rupiah terbesar dulu, supaya jatah hitung ulang yang terbatas dipakai untuk yang paling berarti.
+  const recheck = rest
+    .filter((c) => c.reasons.includes("hitung_ulang"))
+    .sort((a, b) => Math.abs(b.m.lastVarianceValue ?? 0) - Math.abs(a.m.lastVarianceValue ?? 0));
+  const fresh = rest.filter((c) => c.reasons.includes("belum_pernah")).sort((a, b) => b.m.usageCost - a.m.usageCost);
+  const longestUncounted = rest
+    .filter((c) => c.reasons.includes("jatuh_tempo"))
+    .sort((a, b) => daysSince(b.m.lastCountBeforeToday) - daysSince(a.m.lastCountBeforeToday));
+
   if (onboarding) {
-    // Tahap 1: hitung ulang (maks 3) → bahan belum pernah dihitung menurut biaya pemakaian → sisanya ABC sampai kuota biasa.
-    const recheck = rest.filter((c) => c.reasons.includes("hitung_ulang")).slice(0, ONBOARDING_RECHECK_CAP);
-    const taken = new Set(recheck.map((c) => c.m.id));
-    const fresh = rest
-      .filter((c) => c.reasons.includes("belum_pernah") && !taken.has(c.m.id))
-      .sort((a, b) => b.m.usageCost - a.m.usageCost);
-    const picked = [...recheck, ...fresh].slice(0, Math.max(0, Math.max(ONBOARDING_BUDGET, budget) - doneFirst.length));
-    const used = new Set(picked.map((c) => c.m.id));
-    const fill = Math.max(0, budget - doneFirst.length - picked.length);
-    const extra = rest.filter((c) => !used.has(c.m.id)).slice(0, fill);
-    return [...doneFirst, ...picked, ...extra].map((c) => ({ id: c.m.id, reasons: c.reasons, done: c.m.countedToday }));
+    take(recheck, ONBOARDING_RECHECK_CAP);
+    take(fresh);
+  } else {
+    take(fresh);
+    take(rest.filter((c) => c.reasons.includes("harian")));
+    take(recheck, Math.round(budget * RECHECK_SHARE));
+    take(longestUncounted, Math.round(budget * ROTATION_SHARE));
   }
-  const slots = Math.max(0, budget - doneFirst.length);
-  return [...doneFirst, ...rest.slice(0, slots)].map((c) => ({ id: c.m.id, reasons: c.reasons, done: c.m.countedToday }));
+  // Sisa tempat: hampir habis, lalu jatuh tempo, terakhir hitung ulang yang tidak kebagian jatah.
+  take(rest);
+  return [...doneFirst, ...picked.values()].map((c) => ({ id: c.m.id, reasons: c.reasons, done: c.m.countedToday }));
 }
 
 export function estimateMinutes(items: number): number {

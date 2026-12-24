@@ -10,6 +10,7 @@ import { loadBrandProcurement, loadOpnameHistory, type ProcurementRow } from "./
 import {
   CYCLE_COUNT_BRANDS,
   DAILY_BUDGET,
+  ONBOARDING_BUDGET,
   SESSION_ANCHOR_BY_BRAND,
   SESSION_BUDGET,
   SESSION_START,
@@ -140,12 +141,13 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
   }
   const countedToday = (id: string) => (hits.get(id) ?? []).some((x) => x.date === today);
 
-  // Tahap 1 (opname awal) mencakup SEMUA bahan aktif (setengah jadi sudah disaring loader). Selama masih ada bahan
-  // yang belum pernah dihitung, daftar harian ABC ditahan: yang tampil hanya bahan yang belum pernah dihitung.
+  // Tahap 1 (opname awal) mencakup SEMUA bahan aktif (setengah jadi sudah disaring loader). Selama bahan yang
+  // belum pernah dihitung lebih dari ONBOARDING_BUDGET, daftar ABC ditahan: yang tampil hanya bahan-bahan itu. Bila tinggal
+  // sedikit, bahan itu ikut di daftar rutin (dulu satu bahan baru menahan seluruh daftar).
   // Bahan yang sudah punya barang masuk dianggap terdata (pembelian pertama = opname awal): langsung masuk siklus ABC.
   const hasBaseline = (r: ProcurementRow) => hits.has(r.material.id) || r.impliedBaselineAt != null;
   const onboardingCounted = rows.filter(hasBaseline).length;
-  const phase: 1 | 2 = onboardingCounted < rows.length ? 1 : 2;
+  const phase: 1 | 2 = rows.length - onboardingCounted > ONBOARDING_BUDGET ? 1 : 2;
   const onboarding = { counted: onboardingCounted, total: rows.length };
 
   if (phase === 1) {
@@ -179,19 +181,6 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
     };
   }
 
-  // Bahan di resep (perlu diopname). Bahan di luar resep baru ikut bila sudah punya riwayat hitung.
-  const recipeIds = new Set<string>();
-  {
-    const allIds = rows.map((r) => r.material.id);
-    for (let i = 0; i < allIds.length; i += 100) {
-      const { data } = await supabase
-        .from("costing_recipe_items" as never)
-        .select("material_id")
-        .in("material_id", allIds.slice(i, i + 100));
-      for (const r of (data ?? []) as { material_id: string | null }[]) if (r.material_id) recipeIds.add(r.material_id);
-    }
-  }
-
   const byId = new Map(rows.map((r) => [r.material.id, r]));
   let frozen = await readFrozenPlan(supabase, businessUnit, today);
 
@@ -215,15 +204,15 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
       // Tanpa opname sungguhan, pembelian pertama jadi titik awal jadwal ABC (bukan "belum pernah").
       const impliedAt = r.impliedBaselineAt && jakartaDateString(new Date(r.impliedBaselineAt)) < today ? r.impliedBaselineAt : null;
       // Hitungan PERTAMA bahan tak punya pembanding (expected tak bermakna) → tak bisa dinilai melewati toleransi.
-      const lastOut =
+      const lastVariance =
         h.length >= 2 && last
           ? varianceCheck({
               category: r.material.category,
               expected: last.expected ?? 0,
               physical: last.physical,
               unitCost: last.unitCost,
-            }).outOfTolerance
-          : false;
+            })
+          : null;
       return {
         id,
         category: r.material.category,
@@ -233,9 +222,9 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
         countedToday: h.some((x) => x.date === today),
         status: r.metrics.status,
         // Sudah dihitung ulang hari ini → tak perlu didahulukan lagi.
-        lastOutOfTolerance: lastOut && !(last && last.date === today),
+        lastOutOfTolerance: !!lastVariance?.outOfTolerance && last.date !== today,
+        lastVarianceValue: lastVariance?.value,
         provisional: provisional.has(id),
-        inRecipe: recipeIds.has(id),
         everCounted: hasBaseline(r),
       };
     });

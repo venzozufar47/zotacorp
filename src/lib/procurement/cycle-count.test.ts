@@ -71,9 +71,37 @@ test("sebelum 4 Des tetap tiap hari", () => {
   for (const d of ["2026-11-29", "2026-12-01", "2026-12-03"]) assert.equal(opnameSession(d, 126).isSessionDay, true);
 });
 
-test("kuota sesi 36, juga saat masih ada bahan yang belum pernah dihitung", () => {
+test("kuota sesi penuh, juga saat masih ada bahan yang belum pernah dihitung", () => {
   const last = new Date(NOW - 10 * 86_400_000).toISOString();
   const old = Array.from({ length: 50 }, (_, i) => mk(`m${i}`, { everCounted: true, lastCountBeforeToday: last, cls: "A" }));
   assert.equal(buildTodayPlan(old, NOW, SESSION_BUDGET).length, SESSION_BUDGET);
   assert.equal(buildTodayPlan([...old, mk("baru")], NOW, SESSION_BUDGET).length, SESSION_BUDGET);
+});
+
+const DAY = 86_400_000;
+const counted = (id: string, daysAgo: number, o: Partial<PlanMaterial> = {}) =>
+  mk(id, { everCounted: true, lastCountBeforeToday: new Date(NOW - daysAgo * DAY).toISOString(), ...o });
+
+test("hitung ulang dibatasi seperempat kuota (selisih rupiah terbesar), sisanya giliran bahan terlama", () => {
+  const re = Array.from({ length: 40 }, (_, i) => counted(`r${i}`, 3, { cls: "A", lastOutOfTolerance: true, lastVarianceValue: -1000 * i }));
+  const old = Array.from({ length: 60 }, (_, i) => counted(`o${i}`, 31 + i, { cls: "C" }));
+  const ids = buildTodayPlan([...re, ...old], NOW, SESSION_BUDGET).map((p) => p.id);
+  assert.equal(ids.length, SESSION_BUDGET);
+  assert.equal(new Set(ids).size, SESSION_BUDGET);
+  for (let i = 28; i < 40; i++) assert.ok(ids.includes(`r${i}`));
+  for (let i = 44; i < 60; i++) assert.ok(ids.includes(`o${i}`));
+});
+
+test("bahan yang hanya hitung ulang tidak menggeser bahan jatuh tempo", () => {
+  const re = Array.from({ length: 40 }, (_, i) => counted(`r${i}`, 1, { lastOutOfTolerance: true, lastVarianceValue: 1000 * i }));
+  const old = Array.from({ length: 60 }, (_, i) => counted(`o${i}`, 31 + i, { cls: "C" }));
+  const plan = buildTodayPlan([...re, ...old], NOW, SESSION_BUDGET);
+  assert.equal(plan.filter((p) => p.reasons.includes("hitung_ulang")).length, 12);
+});
+
+test("satu bahan baru ikut daftar rutin, tidak menahannya", () => {
+  const old = Array.from({ length: 60 }, (_, i) => counted(`o${i}`, 40));
+  const plan = buildTodayPlan([...old, mk("baru")], NOW, SESSION_BUDGET);
+  assert.equal(plan.length, SESSION_BUDGET);
+  assert.equal(plan[0].id, "baru");
 });
