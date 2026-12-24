@@ -57,31 +57,12 @@ import {
   type PurchaseMaterialOption,
   type PurchaseView,
 } from "@/lib/actions/procurement-purchases.actions";
+import { likelyDuplicate } from "@/lib/procurement/duplicate";
 
 /** Ketikan nominal: hanya angka, titik, koma ("45.500", "45.500,00", "45500.00" semuanya Rp 45.500). */
 const moneyText = (v: string) => v.replace(/[^0-9.,]/g, "");
 const num = (v: string) => parseMoneyId(v);
 const nf = (n: number, max = 2) => n.toLocaleString("id-ID", { maximumFractionDigits: max });
-
-/**
- * Nominal sama saja belum tentu dobel: Rp20.000/Rp10.000 (ongkir, galon) sering muncul berulang. Dianggap mungkin dobel
- * bila nominalnya "tidak bulat" (bukan kelipatan Rp5.000 — kebetulan sama jauh lebih jarang) ATAU keterangannya berbagi
- * kata dengan catatan yang sudah ada.
- */
-function likelyDuplicate(line: DraftLine, e: RecentExpense): boolean {
-  if (Math.round(line.total) % 5000 !== 0) return true;
-  const words = (t: string) =>
-    new Set(
-      t
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, " ")
-        .split(/\s+/)
-        .filter((w) => w.length >= 4 && !["beli", "bayar", "uang", "bahan", "nota", "pengadaan", "dicatat", "kasir", "shift", "laci"].includes(w))
-    );
-  const mine = words(line.kind === "lain" ? line.description : line.material.name);
-  for (const w of words(e.label)) if (mine.has(w)) return true;
-  return false;
-}
 
 /** Selisih hari antara dua tanggal YYYY-MM-DD. */
 function dayGap(a: string, b: string): number {
@@ -226,7 +207,7 @@ export function PurchaseForm({
     );
     const out: RecentExpense[] = [];
     for (const l of lines) {
-      const hit = pool.find((e) => Math.abs(e.amount - l.total) < 0.5 && likelyDuplicate(l, e));
+      const hit = pool.find((e) => Math.abs(e.amount - l.total) < 0.5 && likelyDuplicate(l.total, l.kind === "lain" ? l.description : l.material.name, e.label));
       if (hit && !out.some((o) => o.amount === hit.amount)) out.push(hit);
     }
     return out;

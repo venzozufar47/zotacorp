@@ -26,6 +26,7 @@ import { posAccountFilterForCostingBrand } from "@/lib/costing/brands";
 import { num } from "@/lib/costing/rows";
 import { fetchUnitsMap } from "@/lib/costing/rows";
 import { loadBrandProcurement } from "@/lib/procurement/rows";
+import { expenseLabel } from "@/lib/procurement/duplicate";
 import { addWorkingDays, DEFAULT_LEAD_TIME_DAYS } from "@/lib/procurement/lead-time";
 import { EXPENSE_CATEGORY_VALUES } from "@/lib/procurement/categories";
 import { isMaterialCategory, suggestMaterialCategory } from "@/lib/procurement/material-category";
@@ -234,7 +235,7 @@ async function loadRecentExpenses(admin: Admin, businessUnit: string): Promise<R
           amount: Number(t.debit),
           at: t.created_at,
           date: String(t.transaction_date ?? "").slice(0, 10) || jakartaDateString(new Date(t.created_at)),
-          label: String(t.notes ?? t.description ?? t.category ?? ""),
+          label: expenseLabel(t),
         });
       }
     }
