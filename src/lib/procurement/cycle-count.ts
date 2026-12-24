@@ -28,6 +28,8 @@ export const SESSION_START = "2026-12-04";
  * Senin) dan Owner ingin sesi berikutnya 10 Des. Sebelum tanggal ini yang ditentukan hanya `nextDate`.
  */
 export const SESSION_ANCHOR = "2026-12-10";
+/** Titik hitung khusus cabang. Semarang: Owner memajukan sesi 25 Des ke 24 Des 2026; hitungan 3 hari mulai lagi dari situ. */
+export const SESSION_ANCHOR_BY_BRAND: Record<string, string> = { "Haengbocake Semarang": "2026-12-24" };
 export const SESSION_EVERY_DAYS = 3;
 /** Kuota satu sesi = jatah 3 hari (±36 bahan). */
 export const SESSION_BUDGET = DAILY_BUDGET * SESSION_EVERY_DAYS;
@@ -40,10 +42,14 @@ const addDays = (date: string, n: number) =>
  * kerja petugas, digeser ke hari kerja berikutnya (dan hitungan 3 hari dimulai lagi dari situ).
  * `workdays` = bitmask `profiles.workdays` (bit 0 = Minggu). `nextDate` = hari sesi pertama pada/sesudah `today`.
  */
-export function opnameSession(today: string, workdays: number): { isSessionDay: boolean; nextDate: string } {
+export function opnameSession(
+  today: string,
+  workdays: number,
+  anchor: string = SESSION_ANCHOR
+): { isSessionDay: boolean; nextDate: string } {
   if (today < SESSION_START) return { isSessionDay: true, nextDate: today };
   const mask = workdays & 127 || 126;
-  let d = SESSION_ANCHOR;
+  let d = anchor;
   for (;;) {
     while (!((mask >> new Date(`${d}T00:00:00Z`).getUTCDay()) & 1)) d = addDays(d, 1);
     if (d >= today) return { isSessionDay: d === today, nextDate: d };

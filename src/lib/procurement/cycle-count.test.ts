@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTodayPlan, opnameSession, ONBOARDING_BUDGET, DAILY_BUDGET, SESSION_BUDGET, type PlanMaterial } from "./cycle-count.ts";
+import { buildTodayPlan, opnameSession, SESSION_ANCHOR_BY_BRAND, ONBOARDING_BUDGET, DAILY_BUDGET, SESSION_BUDGET, type PlanMaterial } from "./cycle-count.ts";
 
 const NOW = Date.parse("2026-11-05T03:00:00Z");
 const mk = (id: string, o: Partial<PlanMaterial> = {}): PlanMaterial => ({
@@ -58,6 +58,13 @@ test("3 hari sekali dihitung dari 10 Des; hari libur menggeser sesi", () => {
   assert.deepEqual(sessions(124), [10, 15, 18, 22, 25, 29]); // Selasa–Sabtu
   assert.deepEqual(opnameSession("2026-12-09", 124), { isSessionDay: false, nextDate: "2026-12-10" });
   assert.deepEqual(opnameSession("2026-12-11", 126), { isSessionDay: false, nextDate: "2026-12-14" });
+});
+
+test("Semarang: sesi 25 Des dimajukan ke 24 Des, berikutnya 29 Des", () => {
+  const anchor = SESSION_ANCHOR_BY_BRAND["Haengbocake Semarang"];
+  assert.deepEqual(opnameSession("2026-12-24", 124, anchor), { isSessionDay: true, nextDate: "2026-12-24" });
+  assert.deepEqual(opnameSession("2026-12-25", 124, anchor), { isSessionDay: false, nextDate: "2026-12-29" });
+  assert.equal(SESSION_ANCHOR_BY_BRAND["Haengbocake Pare"], undefined);
 });
 
 test("sebelum 4 Des tetap tiap hari", () => {

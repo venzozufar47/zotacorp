@@ -10,6 +10,7 @@ import { loadBrandProcurement, loadOpnameHistory, type ProcurementRow } from "./
 import {
   CYCLE_COUNT_BRANDS,
   DAILY_BUDGET,
+  SESSION_ANCHOR_BY_BRAND,
   SESSION_BUDGET,
   SESSION_START,
   opnameSession,
@@ -109,7 +110,7 @@ export async function computeCountPlan(supabase: DB, businessUnit: string, now =
   if (!isCycleCountBrand(businessUnit)) return empty;
 
   const today = jakartaDateString(now);
-  const session = opnameSession(today, await brandWorkdays(supabase, businessUnit));
+  const session = opnameSession(today, await brandWorkdays(supabase, businessUnit), SESSION_ANCHOR_BY_BRAND[businessUnit]);
   if (!session.isSessionDay) return { ...empty, enabled: true, nextDate: session.nextDate };
 
   const { rows, usage } = await loadBrandProcurement(supabase, { businessUnit });
