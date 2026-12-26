@@ -8,6 +8,7 @@ import { buildReceiptBytes, formatReceiptDateTime, type ReceiptData } from "./re
 import { loadReceiptTransport, type ReceiptContent } from "./receipt-settings";
 import { sendToPrinter } from "./print-transport";
 import { resolveCashierName } from "./cashier-schedule";
+import { pesananReceiptBody, type PesananReceiptSource } from "./pesanan-receipt";
 
 export interface ReceiptContext {
   content: ReceiptContent;
@@ -35,6 +36,27 @@ export function receiptBaseFields(
     wifiName: rc.wifiName,
     wifiPassword: rc.wifiPassword,
     labels: rc.labels,
+  };
+}
+
+/**
+ * Struk pesanan yang BELUM dibayar, dicetak dari kartu Pesanan. Waktu dan kasirnya milik pesanan itu (bukan saat tombol
+ * ditekan), supaya isinya sama dengan cetak ulang dari Riwayat.
+ */
+export function unpaidPesananReceipt(
+  ctx: ReceiptContext,
+  p: PesananReceiptSource & {
+    saleTime: string;
+    pendingAt: string;
+    cashierName: string | null;
+    cashierIsShift: boolean;
+  }
+): ReceiptData {
+  const orderedAt = [p.saleTime, p.pendingAt].map((v) => new Date(v || NaN)).find((d) => !Number.isNaN(d.getTime())) ?? new Date();
+  return {
+    ...receiptBaseFields(ctx, orderedAt),
+    cashierName: p.cashierIsShift ? p.cashierName : resolveCashierName(ctx.branch, orderedAt, p.cashierName),
+    ...pesananReceiptBody(p, { method: "pending" }),
   };
 }
 

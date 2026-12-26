@@ -23,6 +23,7 @@ import {
   reverseReadyCakeSalePayments,
 } from "@/lib/cake-orders/ready-cake-sale-payment";
 import { isIceLevel, isSugarLevel, type IceLevel, type SugarLevel } from "@/lib/pos/sugar-levels";
+import { cashierDisplayName } from "@/lib/pos/cashier-schedule";
 import { settleLeaseFreeFilter } from "@/lib/pos/settle-lease";
 import type { FulfillmentType, SettleVia } from "./pos.actions";
 
@@ -33,6 +34,13 @@ export interface PendingPesanan {
   saleTime: string;
   pendingAt: string;
   total: number;
+  /** Jumlah harga item sebelum diskon kampanye (termasuk ready cake). Sama dengan `total` bila tanpa diskon. */
+  grossTotal: number;
+  discountAmount: number;
+  /** Kasir yang mencatat pesanan (nama panggilan), untuk struk. */
+  cashierName: string | null;
+  /** true = `cashierName` kasir shift; false = akun pembuat (Pare lama mengikuti jadwal). */
+  cashierIsShift: boolean;
   customerName: string | null;
   fulfillmentType: FulfillmentType | null;
   items: Array<{
@@ -71,7 +79,11 @@ export async function listPendingPesanan(
     sale_time: string | null;
     pending_at: string | null;
     total: number | string;
+    gross_total: number | string | null;
+    discount_amount: number | string | null;
     ready_cake_total: number | string | null;
+    cashier_id: string | null;
+    created_by: string | null;
     customer_name: string | null;
     fulfillment_type: FulfillmentType | null;
   };
@@ -84,7 +96,7 @@ export async function listPendingPesanan(
   const { data: salesRaw } = await sb
     .from("pos_sales")
     .select(
-      "id, bank_account_id, sale_date, sale_time, pending_at, total, ready_cake_total, customer_name, fulfillment_type"
+      "id, bank_account_id, sale_date, sale_time, pending_at, total, gross_total, discount_amount, ready_cake_total, cashier_id, created_by, customer_name, fulfillment_type"
     )
     .eq("bank_account_id", bankAccountId)
     .eq("payment_status", "pending")
@@ -134,6 +146,25 @@ export async function listPendingPesanan(
     itemsBySale.set(it.sale_id, arr);
   }
 
+  // Nama kasir untuk struk (service role: kasir pos_only tak bisa membaca profil orang lain). Hanya pelengkap: gagal
+  // baca tidak boleh menjatuhkan daftar pesanan.
+  const cashierByUser = new Map<string, string | null>();
+  const cashierIds = [...new Set(sales.map((s) => s.cashier_id ?? s.created_by).filter((v): v is string => !!v))];
+  if (cashierIds.length > 0) {
+    try {
+      const { data: profs } = await createAdminClient<Database>(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!
+      )
+        .from("profiles")
+        .select("id, full_name, nickname")
+        .in("id", cashierIds);
+      for (const p of profs ?? []) cashierByUser.set(p.id, cashierDisplayName(p.nickname, p.full_name));
+    } catch {
+      // Struk tetap bisa dicetak tanpa nama kasir.
+    }
+  }
+
   return sales.map((s) => ({
     id: s.id,
     bankAccountId: s.bank_account_id,
@@ -141,6 +172,10 @@ export async function listPendingPesanan(
     saleTime: s.sale_time ?? "",
     pendingAt: s.pending_at ?? "",
     total: Number(s.total) + Number(s.ready_cake_total ?? 0),
+    grossTotal: Number(s.gross_total ?? Number(s.total) + Number(s.discount_amount ?? 0)) + Number(s.ready_cake_total ?? 0),
+    discountAmount: Number(s.discount_amount ?? 0),
+    cashierName: cashierByUser.get(s.cashier_id ?? s.created_by ?? "") ?? null,
+    cashierIsShift: !!s.cashier_id,
     customerName: s.customer_name,
     fulfillmentType: s.fulfillment_type,
     items: itemsBySale.get(s.id) ?? [],

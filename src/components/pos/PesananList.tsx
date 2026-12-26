@@ -14,6 +14,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   Receipt,
   Search,
   Trash2,
@@ -48,8 +49,11 @@ import {
   type PosAuthorizerRef,
 } from "@/lib/pos-pin-format";
 import { PosPinAuthDialog } from "./PosPinAuthDialog";
-import type { ReceiptData } from "@/lib/pos/receipt";
-import { receiptBaseFields, type ReceiptContext } from "@/lib/pos/receipt-flow";
+import { buildReceiptBytes, type ReceiptData } from "@/lib/pos/receipt";
+import { receiptBaseFields, unpaidPesananReceipt, type ReceiptContext } from "@/lib/pos/receipt-flow";
+import { pesananReceiptBody } from "@/lib/pos/pesanan-receipt";
+import { loadReceiptTransport } from "@/lib/pos/receipt-settings";
+import { sendToPrinter } from "@/lib/pos/print-transport";
 
 function timeAgo(iso: string): string {
   if (!iso) return "";
@@ -99,6 +103,7 @@ export function PesananList({
         <PesananCard
           key={p.id}
           pesanan={p}
+          receiptCtx={receiptCtx}
           onOpenSettle={() => setOpenId(p.id)}
           onCancel={() => setCancelId(p.id)}
           onEdit={() => setEditId(p.id)}
@@ -132,17 +137,34 @@ export function PesananList({
 
 function PesananCard({
   pesanan,
+  receiptCtx,
   onOpenSettle,
   onCancel,
   onEdit,
 }: {
   pesanan: PendingPesanan;
+  /** null = sistem struk mati (tombol cetak disembunyikan). */
+  receiptCtx: ReceiptContext | null;
   onOpenSettle: () => void;
   onCancel: () => void;
   onEdit: () => void;
 }) {
-  // Tingkat 1: nama, ringkasan, total, satu tombol Bayar. Tingkat 2 (diketuk): rincian item + Edit/Batal.
+  // Tingkat 1: nama, ringkasan, total, satu tombol Bayar. Tingkat 2 (diketuk): rincian item + Cetak/Edit/Batal.
   const [open, setOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+
+  /** Struk "Belum bayar": mencetak saja, status pesanan tidak berubah. */
+  async function onPrint() {
+    if (!receiptCtx || printing) return;
+    setPrinting(true);
+    try {
+      await sendToPrinter(buildReceiptBytes(unpaidPesananReceipt(receiptCtx, pesanan)), loadReceiptTransport().method);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal memicu cetak");
+    } finally {
+      setPrinting(false);
+    }
+  }
   const lines = pesanan.items.map((it) => {
     const parts = [it.productName];
     if (it.variantName) parts.push(it.variantName);
@@ -188,6 +210,19 @@ function PesananCard({
               </li>
             ))}
           </ul>
+          {receiptCtx && pesanan.items.length > 0 && (
+            <button
+              type="button"
+              onClick={onPrint}
+              disabled={printing}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              title="Cetak struk dengan keterangan belum bayar."
+              aria-label={`Cetak struk pesanan ${pesanan.customerName ?? "tanpa nama"}`}
+            >
+              {printing ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+              Cetak Struk
+            </button>
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -847,22 +882,7 @@ export function SettlePesananDialog({
         const now = new Date();
         onReceipt({
           ...receiptBaseFields(receiptCtx, now),
-          customerName: pesanan.customerName,
-          fulfillment: pesanan.fulfillmentType,
-          items: pesanan.items.map((it) => ({
-            name: it.variantName ? `${it.productName} — ${it.variantName}` : it.productName,
-            qty: it.qty,
-            subtotal: it.subtotal,
-            note: drinkOptionLabels(it.sugarLevel, it.iceLevel).join(", ") || null,
-            options: drinkOptionLabels(it.sugarLevel, it.iceLevel),
-          })),
-          grossTotal: total,
-          discountAmount: 0,
-          total,
-          method: mode,
-          cashReceived: mode === "cash" ? cashReceived : null,
-          change: mode === "cash" && cashReceived != null ? cashReceived - total : null,
-          saleShortId: pesanan.id.slice(0, 8),
+          ...pesananReceiptBody(pesanan, { method: mode, cashReceived }),
         });
       }
       onClose();
