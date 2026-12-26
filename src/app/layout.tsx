@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { Plus_Jakarta_Sans, Poppins } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
@@ -23,18 +23,22 @@ import "./globals.css";
  *    CSS only references weights 600/700.
  *  - `display: "swap"` makes the browser paint fallback text
  *    immediately instead of holding back FCP while the WOFF streams.
+ *  - Berkasnya disimpan di `./fonts` (bukan next/font/google) supaya build
+ *    tidak gagal saat Google Fonts tidak terjangkau.
  */
-const jakarta = Plus_Jakarta_Sans({
+const jakarta = localFont({
+  src: "./fonts/plus-jakarta-sans-latin.woff2",
+  weight: "400 700",
   variable: "--font-jakarta",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
-const poppins = Poppins({
+const poppins = localFont({
+  src: [
+    { path: "./fonts/poppins-latin-600.woff2", weight: "600" },
+    { path: "./fonts/poppins-latin-700.woff2", weight: "700" },
+  ],
   variable: "--font-poppins",
-  subsets: ["latin"],
-  weight: ["600", "700"],
   display: "swap",
 });
 
