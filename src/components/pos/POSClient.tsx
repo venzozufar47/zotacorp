@@ -425,7 +425,7 @@ export function POSClient({
       qty: number;
       subtotal: number;
       custom: boolean;
-      /** Ready cake dari stok toko: qty tetap 1, tanpa diskon/override. */
+      /** Ready cake dari stok toko: qty tetap 1. */
       ready: boolean;
       /** Harga satuan efektif (sudah diskon bila ada). */
       unitPrice: number;
@@ -490,20 +490,24 @@ export function POSClient({
     }
     for (const r of readyLines) {
       // Ready cake = omset kue, bukan omset POS: tidak masuk `total` (dasar diskon), tapi tetap uang yang diterima kasir.
-      readyTotal += r.price;
+      const key = `r:${r.orderId}`;
+      const disc = discountByKey[key];
+      const discounted = disc != null && disc < r.price ? disc : null;
+      const unitPrice = discounted ?? r.price;
+      readyTotal += unitPrice;
       itemCount += 1;
       cartLines.push({
-        key: `r:${r.orderId}`,
+        key,
         productId: null,
         name: `Ready Cake — ${r.name}${r.isDiy ? " (DIY)" : ""}`,
         baseName: `Ready Cake — ${r.name}`,
         optionsLabel: null,
         qty: 1,
-        subtotal: r.price,
+        subtotal: unitPrice,
         custom: false,
         ready: true,
-        unitPrice: r.price,
-        originalPrice: null,
+        unitPrice,
+        originalPrice: discounted != null ? r.price : null,
       });
     }
     return { total, readyTotal, itemCount, cartLines, qtyByProductId };
@@ -730,6 +734,16 @@ export function POSClient({
     );
   }
 
+  /** Hapus kue dari keranjang beserta diskonnya, supaya tidak berlaku lagi diam-diam saat kue yang sama dipilih ulang. */
+  function removeReadyCake(key: string) {
+    setReadyLines((arr) => arr.filter((r) => `r:${r.orderId}` !== key));
+    setDiscountByKey((d) => {
+      const next = { ...d };
+      delete next[key];
+      return next;
+    });
+  }
+
   function resetCart() {
     setCart({});
     setCustomItems([]);
@@ -785,7 +799,15 @@ export function POSClient({
             }
           : { customName: c.name, customPrice: c.price, qty: c.qty }
       ),
-      ...readyLines.map((r) => ({ readyCakeOrderId: r.orderId, qty: 1 })),
+      ...readyLines.map((r) => {
+        const disc = discountByKey[`r:${r.orderId}`];
+        return {
+          readyCakeOrderId: r.orderId,
+          qty: 1,
+          listPrice: r.price,
+          ...(disc != null && disc < r.price ? { customPrice: disc } : {}),
+        };
+      }),
     ];
     if (items.length === 0) return;
     if (!customerName.trim()) {
@@ -1186,7 +1208,7 @@ export function POSClient({
                   })}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                {!isCustom && !isReady && (
+                {!isCustom && (
                   <button
                     type="button"
                     onClick={() => setDiscountFor(line.key)}
@@ -1204,7 +1226,7 @@ export function POSClient({
                   <button
                     type="button"
                     aria-label="Hapus"
-                    onClick={() => setReadyLines((arr) => arr.filter((r) => `r:${r.orderId}` !== line.key))}
+                    onClick={() => removeReadyCake(line.key)}
                     className="size-7 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 inline-flex items-center justify-center"
                   >
                     <X size={14} />
@@ -1970,8 +1992,11 @@ export function POSClient({
       })()}
 
       {discountFor && (() => {
+        const ready = readyLines.find((r) => `r:${r.orderId}` === discountFor);
         const { productId, variantId } = parseCartKey(discountFor);
-        const info = lineByKey.get(cartKey(productId, variantId));
+        const info = ready
+          ? { name: `Ready Cake — ${ready.name}`, price: ready.price }
+          : lineByKey.get(cartKey(productId, variantId));
         if (!info) return null;
         return (
           <DiscountDialog
@@ -2985,7 +3010,8 @@ function DiscountDialog({
   const [price, setPrice] = useState(current != null ? String(current) : "");
 
   function apply(value?: number) {
-    const p = value ?? Number(price);
+    // Kolom kosong bukan berarti gratis: untuk Rp0 pakai tombol Gratis atau ketik 0.
+    const p = value ?? (price === "" ? NaN : Number(price));
     if (!Number.isFinite(p) || p < 0) {
       toast.error("Harga tidak valid");
       return;
@@ -3061,7 +3087,8 @@ function DiscountDialog({
           <input
             autoFocus
             value={price}
-            onChange={(e) => setPrice(e.target.value)}
+            // Hanya angka: "68.000" harus terbaca 68000, bukan 68.
+            onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))}
             placeholder={`di bawah ${listPrice}`}
             inputMode="numeric"
             onKeyDown={(e) => {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/types";
 import { jakartaDateString, jakartaHHMM } from "@/lib/utils/jakarta";
+import { applySaleDiscount, restoreSaleDiscount, type ReadyCakePricing } from "./ready-cake-discount";
 
 /**
  * Jembatan antara pesanan ready cake (`cake_orders.is_ready_stock`) dan sistem stok POS.
@@ -294,6 +295,9 @@ export async function isReadyCakeInStock(db: Db, orderId: string): Promise<boole
   }
 }
 
+const PRICING_COLUMNS =
+  "base_price_idr, add_ons_idr, delivery_fee_idr, discount_kind, discount_value, discount_idr, total_idr";
+
 export interface ReadyCakeForSale {
   orderId: string;
   name: string;
@@ -309,8 +313,8 @@ export interface ReadyCakeForSale {
 
 /**
  * Validasi satu ready cake untuk dijual lewat keranjang POS rekening `bankAccountId`: kue harus ready (produksi selesai,
- * tercatat masuk stok, belum keluar / terjual), milik cabang rekening itu, dan SKU stoknya ada. Harga SELALU dari
- * pesanan (ditetapkan Tasya), tidak pernah dari klien. Mengembalikan pesan galat siap tampil bila tidak bisa dijual.
+ * tercatat masuk stok, belum keluar / terjual), milik cabang rekening itu, dan SKU stoknya ada. Harga normalnya SELALU dari
+ * pesanan (ditetapkan Tasya); kasir hanya bisa menurunkannya lewat diskon keranjang. Mengembalikan pesan galat siap tampil bila tidak bisa dijual.
  */
 export async function resolveReadyCakeForSale(
   db: Db,
@@ -376,13 +380,37 @@ export async function resolveReadyCakeForSale(
  * Tandai kue terjual lewat penjualan POS `saleId`. Atomik: hanya satu penjualan yang bisa memegang kue (kalau dua kasir
  * menjual kue yang sama, yang kedua gagal). TIDAK mencatat penarikan stok: stok turun lewat baris penjualan itu sendiri,
  * dan TIDAK mencatat pembayaran di pesanan kue: uangnya dibukukan sebagai penjualan POS.
+ *
+ * `discountedPrice` = harga setelah diskon kasir; ikut ditulis ke pesanan dalam update yang sama, dan hanya bila total
+ * pesanan masih sama dengan yang dibaca (kalau baru diubah, klaim gagal).
  */
-export async function claimReadyCakeForSale(db: Db, orderId: string, saleId: string): Promise<boolean> {
+export async function claimReadyCakeForSale(
+  db: Db,
+  orderId: string,
+  saleId: string,
+  discountedPrice: number | null = null
+): Promise<boolean> {
   try {
-    const { data } = await db
+    let pricing: ReadyCakePricing | null = null;
+    if (discountedPrice != null) {
+      const { data: row } = await db
+        .from("cake_orders" as never)
+        .select(PRICING_COLUMNS)
+        .eq("id", orderId)
+        .maybeSingle();
+      pricing = row as unknown as ReadyCakePricing | null;
+      if (!pricing || discountedPrice >= pricing.total_idr) return false;
+    }
+    let q = db
       .from("cake_orders" as never)
-      .update({ status: "done", sold_pos_sale_id: saleId } as never)
-      .eq("id", orderId)
+      .update({
+        status: "done",
+        sold_pos_sale_id: saleId,
+        ...(pricing && discountedPrice != null ? applySaleDiscount(pricing, discountedPrice) : {}),
+      } as never)
+      .eq("id", orderId);
+    if (pricing) q = q.eq("total_idr", pricing.total_idr);
+    const { data } = await q
       .eq("is_ready_stock", true)
       .eq("status", "ready")
       .is("picked_up_at", null)
@@ -413,19 +441,37 @@ export async function recordReadyCakeLegacyIntake(db: Db, orderId: string): Prom
 
 /**
  * Penjualan dibatalkan / baris dihapus: kue kembali ke daftar ready. `onlyOrderIds` membatasi ke kue tertentu (edit
- * pesanan); tanpa itu semua kue milik penjualan itu dikembalikan. Best-effort dan idempoten.
+ * pesanan); tanpa itu semua kue milik penjualan itu dikembalikan. Diskon kasir ikut dibatalkan. Best-effort dan idempoten.
  */
 export async function releaseReadyCakesForSale(db: Db, saleId: string, onlyOrderIds?: string[]): Promise<void> {
   try {
+    if (onlyOrderIds && onlyOrderIds.length === 0) return;
+    // Kue berdiskon kasir dulu, satu per satu: harga semula dan status ready ditulis bersamaan.
+    let dq = db
+      .from("cake_orders" as never)
+      .select(`id, pre_sale_discount, ${PRICING_COLUMNS}`)
+      .eq("sold_pos_sale_id", saleId)
+      .eq("is_ready_stock", true)
+      .not("pre_sale_discount", "is", null);
+    if (onlyOrderIds) dq = dq.in("id", onlyOrderIds);
+    const { data: discounted } = await dq;
+    for (const o of (discounted ?? []) as unknown as (ReadyCakePricing & {
+      id: string;
+      pre_sale_discount: { kind: ReadyCakePricing["discount_kind"]; value: number };
+    })[]) {
+      await db
+        .from("cake_orders" as never)
+        .update({ status: "ready", sold_pos_sale_id: null, ...restoreSaleDiscount(o, o.pre_sale_discount) } as never)
+        .eq("id", o.id)
+        .eq("sold_pos_sale_id", saleId);
+    }
+
     let q = db
       .from("cake_orders" as never)
       .update({ status: "ready", sold_pos_sale_id: null } as never)
       .eq("sold_pos_sale_id", saleId)
       .eq("is_ready_stock", true);
-    if (onlyOrderIds) {
-      if (onlyOrderIds.length === 0) return;
-      q = q.in("id", onlyOrderIds);
-    }
+    if (onlyOrderIds) q = q.in("id", onlyOrderIds);
     await q;
   } catch {
     /* best-effort */

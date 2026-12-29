@@ -22,7 +22,7 @@
  * saat resolusi harga baru.
  */
 
-import { branchPriceCol } from "./types";
+import { branchPriceCol } from "./types.ts";
 import type {
   CakeBaseDiameterPrice,
   CakeBranch,
@@ -98,4 +98,18 @@ export function resolveBasePrice({
   }
 
   return { price: 0, source: "none" };
+}
+
+/** Nominal diskon dari jenis & nilainya, dibatasi 0..(dasar + add-on). */
+export function computeDiscountIdr(
+  baseAndAddOns: number,
+  kind: "none" | "percent" | "nominal",
+  value: number
+): number {
+  if (kind === "none" || !Number.isFinite(value) || value <= 0) return 0;
+  if (kind === "percent") {
+    const pct = Math.min(100, Math.max(0, value));
+    return Math.round((baseAndAddOns * pct) / 100);
+  }
+  return Math.min(baseAndAddOns, Math.round(value));
 }

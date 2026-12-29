@@ -33,6 +33,7 @@ import {
   resolveReadyCakeForSale,
   type ReadyCakeForSale,
 } from "@/lib/cake-orders/ready-stock";
+import { readyCakePriceError } from "@/lib/cake-orders/ready-cake-discount";
 import {
   recordReadyCakeSalePayments,
   reverseReadyCakeSalePayments,
@@ -683,8 +684,11 @@ export type PosSaleItemInput =
       iceLevel?: IceLevel | null;
     }
   | { customName: string; customPrice: number; qty: number }
-  /** Ready cake dari stok toko: server mengambil harga dan SKU, dan memastikan kue masih ada. qty selalu 1. */
-  | { readyCakeOrderId: string; qty: number };
+  /** Ready cake dari stok toko: server mengambil harga dan SKU, dan memastikan kue masih ada. qty selalu 1.
+   *  `listPrice` = harga normal yang dilihat kasir (ditolak bila sudah berubah); `customPrice` = harga setelah diskon. */
+  | ReadyCakeItemInput;
+
+type ReadyCakeItemInput = { readyCakeOrderId: string; qty: number; listPrice?: number; customPrice?: number };
 
 type CatalogItemInput =
   | {
@@ -709,7 +713,7 @@ function isCatalogItem(it: PosSaleItemInput): it is CatalogItemInput {
   return "productId" in it;
 }
 
-function isReadyCakeItem(it: PosSaleItemInput): it is { readyCakeOrderId: string; qty: number } {
+function isReadyCakeItem(it: PosSaleItemInput): it is ReadyCakeItemInput {
   return "readyCakeOrderId" in it;
 }
 
@@ -959,6 +963,15 @@ export async function createPosSale(input: {
       return { ok: false, error: "Kue yang sama masuk keranjang dua kali" };
     const res = await resolveReadyCakeForSale(readyDb, it.readyCakeOrderId, input.bankAccountId);
     if (!res.ok) return { ok: false, error: res.error };
+    if (it.listPrice !== undefined && it.listPrice !== res.cake.priceIdr)
+      return {
+        ok: false,
+        error: `Harga "${res.cake.name}" sudah berubah jadi Rp ${res.cake.priceIdr.toLocaleString("id-ID")}. Hapus dari keranjang, muat ulang halaman, lalu pilih lagi`,
+      };
+    if (it.customPrice !== undefined) {
+      const priceErr = readyCakePriceError(res.cake.name, res.cake.priceIdr, it.customPrice);
+      if (priceErr) return { ok: false, error: priceErr };
+    }
     readyById.set(it.readyCakeOrderId, res.cake);
   }
 
@@ -971,7 +984,8 @@ export async function createPosSale(input: {
   const itemsResolved = input.items.map((it) => {
     if (isReadyCakeItem(it)) {
       const cake = readyById.get(it.readyCakeOrderId)!;
-      readyCakeTotal += cake.priceIdr;
+      const price = it.customPrice ?? cake.priceIdr;
+      readyCakeTotal += price;
       return {
         productId: cake.productId as string | null,
         productName: cake.productName + " — " + cake.name,
@@ -979,10 +993,10 @@ export async function createPosSale(input: {
         variantName: cake.variantName,
         sugarLevel: null,
         iceLevel: null,
-        unitPrice: cake.priceIdr,
-        originalUnitPrice: null,
+        unitPrice: price,
+        originalUnitPrice: it.customPrice !== undefined ? cake.priceIdr : null,
         qty: 1,
-        subtotal: cake.priceIdr,
+        subtotal: price,
         readyCakeOrderId: cake.orderId as string | null,
         readyCakeName: cake.name as string | null,
         readyCakeLegacy: cake.legacy,
@@ -1209,7 +1223,7 @@ export async function createPosSale(input: {
   // 6b. Klaim tiap ready cake untuk sale ini (atomik; yang kalah balapan gagal dan semuanya dibatalkan).
   for (const it of itemsResolved) {
     if (!it.readyCakeOrderId) continue;
-    if (!(await claimReadyCakeForSale(readyDb, it.readyCakeOrderId, sale.id))) {
+    if (!(await claimReadyCakeForSale(readyDb, it.readyCakeOrderId, sale.id, it.originalUnitPrice != null ? it.unitPrice : null))) {
       await releaseReadyCakesForSale(readyDb, sale.id);
       await supabase.from("pos_sale_items").delete().eq("sale_id", sale.id);
       await supabase.from("pos_sales").delete().eq("id", sale.id);

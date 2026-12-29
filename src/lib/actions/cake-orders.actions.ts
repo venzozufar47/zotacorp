@@ -19,7 +19,7 @@ import type {
 } from "@/lib/cake-orders/types";
 import { isSlipFrozen } from "@/lib/cake-orders/helpers";
 import { insertCakePaymentLeg } from "@/lib/cake-orders/payment-write";
-import { resolveBasePrice } from "@/lib/cake-orders/pricing";
+import { computeDiscountIdr, resolveBasePrice } from "@/lib/cake-orders/pricing";
 import {
   isReadyCakeInStock,
   isReadyCakeSoldViaPos,
@@ -77,19 +77,6 @@ async function loadPriceMatrix(
 }
 
 // ---------- Pricing math (server-trusted) ----------------------------
-
-function computeDiscountIdr(
-  baseAndAddOns: number,
-  kind: "none" | "percent" | "nominal",
-  value: number
-): number {
-  if (kind === "none" || !Number.isFinite(value) || value <= 0) return 0;
-  if (kind === "percent") {
-    const pct = Math.min(100, Math.max(0, value));
-    return Math.round((baseAndAddOns * pct) / 100);
-  }
-  return Math.min(baseAndAddOns, Math.round(value));
-}
 
 /**
  * Penanda ready cake. Dipilih Tasya di form; nama berawalan "ready" otomatis menyalakannya (kebiasaan lama) supaya
