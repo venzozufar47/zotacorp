@@ -368,8 +368,11 @@ export function AttendanceHistory({
                         {c.adminNote}: {log.late_proof_admin_note}
                       </p>
                     )}
-                    {log.overtime_status === "rejected" && log.overtime_admin_note && (
-                      <p className="break-words text-destructive">
+                    {/* Juga saat disetujui: menitnya bisa dikoreksi dan alasannya ada di catatan ini. */}
+                    {log.overtime_admin_note && (
+                      <p
+                        className={`break-words ${log.overtime_status === "rejected" ? "text-destructive" : "text-muted-foreground"}`}
+                      >
                         {c.adminNote}: {log.overtime_admin_note}
                       </p>
                     )}
