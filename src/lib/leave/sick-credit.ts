@@ -7,6 +7,12 @@
  * bisa diuji.
  */
 
+/**
+ * Keputusan Owner (31 Des 2026): izin sakit TIDAK dibayar, sama seperti sebelum Desember 2026. Selama `false`, slip tidak
+ * mengkreditkan hari sakit sama sekali. Bila dinyalakan lagi, sesuaikan juga teks "Sakit" di LeaveForm.
+ */
+export const SICK_LEAVE_PAID: boolean = false;
+
 /** Hari sakit berbayar per tahun kalender. Keputusan Owner belum dikunci; ubah di sini. */
 export const SICK_PAID_QUOTA_PER_YEAR = 12;
 

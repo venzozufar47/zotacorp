@@ -28,7 +28,7 @@ export const KIND_META: Record<
   sakit: {
     short: "Sakit",
     icon: Thermometer,
-    hint: "Kamu tidak masuk karena sakit. Hari kerja yang disetujui tetap dibayar, sampai batas kuota tahunan.",
+    hint: "Kamu tidak masuk karena sakit. Hari yang tidak masuk tidak dihitung di gaji.",
     reasonHint: "Mis. demam, sakit perut",
   },
   izin_telat: {

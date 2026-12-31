@@ -25,7 +25,7 @@ import { jakartaDateString } from "@/lib/utils/jakarta";
 import { getCakeBonusDetailByPosition } from "@/lib/cake-bonus";
 import { isCakeBonusPosition } from "@/lib/cake-bonus/positions";
 import { positionBonusFor } from "@/lib/payslip/position-bonus";
-import { computeSickCredit, type SickCredit, type SickLeaveRange } from "@/lib/leave/sick-credit";
+import { SICK_LEAVE_PAID, computeSickCredit, type SickCredit, type SickLeaveRange } from "@/lib/leave/sick-credit";
 import { isWorkdayFor, WORKDAYS_DEFAULT } from "@/lib/utils/workdays";
 import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
 import { renderWaTemplate } from "@/lib/whatsapp/templates";
@@ -870,7 +870,7 @@ function stableStringify(value: unknown): string {
  */
 function resolveSickCredit(inputs: CalcInputs): SickCredit | null {
   const leaves = inputs.sickLeaves ?? [];
-  if (leaves.length === 0) return null;
+  if (!SICK_LEAVE_PAID || leaves.length === 0) return null;
   const s = inputs.settings;
   const basis = s.calculation_basis;
   if (basis !== "presence" && basis !== "both" && basis !== "daily") return null;
