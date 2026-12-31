@@ -12,6 +12,7 @@ import { runInNewContext } from "node:vm";
 import { createFakeDb, type FakeDb } from "./fake-db.ts";
 import { SETTLE_LEASE_MS, settleLeaseFreeFilter } from "../pos/settle-lease.ts";
 import { publishBonusRunRows } from "../bonus/publish-run.ts";
+import { resignedSlipStays } from "../payslip/resigned.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- mock batas modul, jalankan server actions asli */
 const require = createRequire(import.meta.url);
@@ -227,6 +228,7 @@ function payslipActions(db: FakeDb, actor: string, pushes: string[]) {
       hasConfiguredExtraWorkRate: () => true,
     },
     "@/lib/payslip/net-total": { explainNetTotal: () => ({}) },
+    "@/lib/payslip/resigned": { resignedSlipStays },
     "@/lib/payslip/attendance-gate": { attendanceAffectsPay: () => false, shortDayLabel: String },
     "@/lib/utils/jakarta": { jakartaDateString: () => "2026-11-09" },
     "@/lib/cake-bonus": { getCakeBonusDetailByPosition: async () => ({}) },
@@ -254,6 +256,22 @@ test("slip: konfirmasi karyawan tidak tercatat bila admin membuka ulang slip di 
   const res = await actions.submitPayslipResponse("p1", "acknowledged");
   assert.ok("error" in res);
   assert.equal(db.tables.payslips[0].employee_response, "pending");
+});
+
+test("slip: finalisasi massal menyertakan slip bernominal milik yang resign, bukan yang Rp0", async () => {
+  const person = (id: string, is_active: boolean) => ({ id, is_active, payslip_excluded: false, role: "employee", resigned_at: is_active ? null : "2026-11-05T00:00:00Z" });
+  const db = createFakeDb({
+    profiles: [person("a", true), person("r", false), person("z", false)],
+    payslips: [
+      slip({ id: "p1", user_id: "a", status: "draft" }),
+      slip({ id: "p2", user_id: "r", status: "draft", net_total: 78_261 }),
+      slip({ id: "p3", user_id: "z", status: "draft", net_total: 0 }),
+    ],
+  });
+  const res = await payslipActions(db, ADMIN, []).bulkFinalizePayslipsForMonth(10, 2026);
+  assert.equal(res.error, undefined);
+  assert.equal(res.finalizedCount, 2);
+  assert.deepEqual(db.tables.payslips.map((p) => p.status), ["finalized", "finalized", "draft"]);
 });
 
 test("slip: edit manual kalah dari finalisasi yang terjadi bersamaan", async () => {

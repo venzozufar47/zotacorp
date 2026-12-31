@@ -22,6 +22,7 @@ import { getCustomCakeBonusMonth } from "@/lib/actions/custom-cake-bonus.actions
 import { getDecoratorBonuses } from "@/lib/cake-bonus";
 import { CAKE_BONUS_POSITIONS } from "@/lib/cake-bonus/positions";
 import { listOpenPayslipDisputes } from "@/lib/actions/payslip-disputes.actions";
+import { resignedSlipStays } from "@/lib/payslip/resigned";
 import type { PayslipSettings } from "@/lib/supabase/types";
 
 interface SearchParams {
@@ -69,16 +70,15 @@ export default async function PayslipVariablesPage({
   // roles exist in profiles.)
   const baseEmployees = supabase
     .from("profiles")
-    .select("id, full_name, email, business_unit")
+    .select("id, full_name, email, business_unit, is_active, resigned_at")
     .eq("payslip_excluded", false)
-    .eq("is_active", true)
     .neq("role", "investor")
     .order("business_unit", { ascending: true, nullsFirst: false })
     .order("full_name");
   // Saringan satu karyawan hanya aktif bila ?user= diisi; tanpa itu query sama seperti semula.
   const employeesQuery = focusUser ? baseEmployees.eq("id", focusUser) : baseEmployees;
   const [
-    { data: employees },
+    { data: allEmployees },
     { data: settings },
     { data: payslips },
     { data: extraWorkLogs },
@@ -99,6 +99,13 @@ export default async function PayslipVariablesPage({
       .from("extra_work_kinds")
       .select("name, formula_kind, fixed_rate_idr, daily_multiplier"),
   ]);
+
+  // Karyawan resign hanya tampil bila slip bulan ini masih harus diurus (lihat resigned.ts).
+  const slipOf = new Map((payslips ?? []).map((p) => [p.user_id, p]));
+  const employees = (allEmployees ?? []).filter((e) => {
+    const slip = slipOf.get(e.id);
+    return e.is_active || (!!slip && resignedSlipStays(slip, e.resigned_at));
+  });
 
   // Deliverables fetch: hanya untuk payslips yang ada di bulan ini.
   // Group ke Map<payslip_id, rows[]> di client untuk lookup O(1).
@@ -127,9 +134,6 @@ export default async function PayslipVariablesPage({
   const settingsByUser = new Map(
     ((settings ?? []) as PayslipSettings[]).map((s) => [s.user_id, s])
   );
-  const payslipByUser = new Map(
-    (payslips ?? []).map((p) => [p.user_id, p])
-  );
   const deliverablesByPayslip = new Map<string, typeof deliverables>();
   for (const d of deliverables ?? []) {
     const arr = deliverablesByPayslip.get(d.payslip_id) ?? [];
@@ -145,10 +149,10 @@ export default async function PayslipVariablesPage({
   }
 
   const rows = (employees ?? []).map((emp) => {
-    const ps = payslipByUser.get(emp.id) ?? null;
+    const ps = slipOf.get(emp.id) ?? null;
     return {
       userId: emp.id,
-      fullName: emp.full_name ?? emp.email ?? "(tanpa nama)",
+      fullName: (emp.full_name ?? emp.email ?? "(tanpa nama)") + (emp.is_active ? "" : " (resign)"),
       businessUnit: emp.business_unit ?? null,
       settings: settingsByUser.get(emp.id) ?? null,
       payslip: ps,

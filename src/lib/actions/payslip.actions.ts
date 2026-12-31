@@ -19,6 +19,7 @@ import {
   hasConfiguredExtraWorkRate,
   type FinalizeBlocker,
 } from "@/lib/payslip/finalize-guard";
+import { resignedSlipStays } from "@/lib/payslip/resigned";
 import { explainNetTotal } from "@/lib/payslip/net-total";
 import { attendanceAffectsPay, shortDayLabel } from "@/lib/payslip/attendance-gate";
 import { jakartaDateString } from "@/lib/utils/jakarta";
@@ -1336,17 +1337,27 @@ export async function bulkCalculatePayslips(
 
   // Filter out resigned/inactive users — payslip generator tidak boleh
   // bikin payslip baru untuk karyawan yang sudah di-tag resign. History
-  // bulan-bulan lalu tetap accessible (DB row tidak dihapus).
+  // bulan-bulan lalu tetap accessible (DB row tidak dihapus). Kecuali yang draft
+  // bulan ini masih bernominal: gaji terakhirnya tetap ikut dihitung ulang.
   // Investor juga di-skip: mereka tidak pernah masuk payroll walaupun
   // (secara legacy) punya payslip_settings ter-finalize.
-  const { data: activeProfilesData } = await supabase
-    .from("profiles")
-    .select("id, role")
-    .eq("is_active", true)
-    .in("id", allCandidateIds);
+  const [{ data: candidateProfiles }, { data: monthDrafts }] = await Promise.all([
+    supabase.from("profiles").select("id, role, is_active, resigned_at").in("id", allCandidateIds),
+    supabase
+      .from("payslips")
+      .select("user_id, net_total, payment_status, month, year")
+      .eq("month", month)
+      .eq("year", year)
+      .eq("status", "draft"),
+  ]);
+  const draftOf = new Map((monthDrafts ?? []).map((d) => [d.user_id, d]));
   const activeIdSet = new Set(
-    (activeProfilesData ?? [])
-      .filter((p) => p.role !== "investor")
+    (candidateProfiles ?? [])
+      .filter((p) => {
+        if (p.role === "investor") return false;
+        const draft = draftOf.get(p.id);
+        return p.is_active || (!!draft && resignedSlipStays(draft, p.resigned_at));
+      })
       .map((p) => p.id)
   );
   const userIds = allCandidateIds.filter((id) => activeIdSet.has(id));
@@ -1533,6 +1544,7 @@ export async function bulkCalculatePayslips(
 
   for (const settings of settingsList) {
     const userId = settings.user_id;
+    if (!activeIdSet.has(userId)) continue;
     const profile = profileByUser.get(userId) ?? {
       grace_period_min: null,
       nickname: null,
@@ -1820,24 +1832,28 @@ export async function bulkFinalizePayslipsForMonth(
   // supaya admin tidak perlu menebak siapa yang sudah terlanjur terbit.
   const { data: drafts, error: draftsErr } = await supabase
     .from("payslips")
-    .select("id, user_id")
+    .select("id, user_id, net_total, payment_status, month, year")
     .eq("month", month)
     .eq("year", year)
     .eq("status", "draft");
   if (draftsErr) return { finalizedCount: 0, error: draftsErr.message };
 
-  // Hanya karyawan yang tampil di daftar penggajian. Sisa draft milik yang
+  // Hanya karyawan yang tampil di daftar penggajian. Sisa draft Rp0 milik yang
   // sudah resign atau dikecualikan tidak boleh menahan, apalagi ikut terbit.
   const { data: payrollProfiles, error: profilesErr } = await supabase
     .from("profiles")
-    .select("id")
-    .eq("is_active", true)
+    .select("id, is_active, resigned_at")
     .eq("payslip_excluded", false)
     .neq("role", "investor")
     .in("id", (drafts ?? []).map((d) => d.user_id));
   if (profilesErr) return { finalizedCount: 0, error: profilesErr.message };
-  const inPayroll = new Set((payrollProfiles ?? []).map((p) => p.id));
-  const ids = (drafts ?? []).filter((d) => inPayroll.has(d.user_id)).map((d) => d.id);
+  const inPayroll = new Map((payrollProfiles ?? []).map((p) => [p.id, p]));
+  const ids = (drafts ?? [])
+    .filter((d) => {
+      const p = inPayroll.get(d.user_id);
+      return !!p && (p.is_active || resignedSlipStays(d, p.resigned_at));
+    })
+    .map((d) => d.id);
   if (ids.length === 0) return { finalizedCount: 0 };
 
   const blockers = await collectFinalizeBlockers(supabase, ids);
