@@ -11,6 +11,7 @@ import { AttendanceHistory } from "@/components/attendance/AttendanceHistory";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { getDictionary } from "@/lib/i18n/server";
 import { jakartaDateString } from "@/lib/utils/jakarta";
+import { workHoursOn } from "@/lib/attendance/work-hours";
 import { getMyLeaderNames } from "@/lib/actions/leave-requests.actions";
 
 /** "YYYY-MM" digeser `delta` bulan. */
@@ -63,7 +64,7 @@ export default async function AttendancePage({
     getCachedAttendanceSettings(),
     supabase
       .from("profiles")
-      .select("work_end_time, is_flexible_schedule")
+      .select("work_start_time, work_end_time, work_hours_overrides, is_flexible_schedule")
       .eq("id", user.id)
       .single(),
     supabase
@@ -93,6 +94,7 @@ export default async function AttendancePage({
     ...log,
     overtime_admin_note: otNotes.get(log.id) ?? null,
     extra_work: extraByDate[log.date] ?? [],
+    work_end_time: workHoursOn(profileRes.data, log.date).end,
   }));
 
   return (
@@ -107,7 +109,6 @@ export default async function AttendancePage({
         nextPeriod={period < current ? shiftPeriod(period, 1) : null}
         today={today}
         timezone={settings?.timezone}
-        workEndTime={profileRes.data?.work_end_time}
         isFlexibleSchedule={profileRes.data?.is_flexible_schedule}
         leaderNames={leaderNames}
       />

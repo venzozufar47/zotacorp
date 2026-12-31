@@ -34,6 +34,8 @@ import { ResignControl } from "@/components/admin/karyawan/ResignControl";
 import { OffboardingItems } from "@/components/admin/karyawan/OffboardingItems";
 import { DeleteAccountControl } from "@/components/admin/karyawan/DeleteAccountControl";
 import type { Profile } from "@/lib/supabase/types";
+import { parseWorkHoursOverrides } from "@/lib/attendance/work-hours";
+import { WEEKDAY_LABELS_ID, type Weekday } from "@/lib/utils/workdays";
 
 const TABS: { key: ProfileTab; label: string }[] = [
   { key: "ringkasan", label: "Ringkasan" },
@@ -174,7 +176,10 @@ function Ringkasan({ entry }: { entry: Entry }) {
   const showSteps = !facts.isAdmin && (stage === "baru" || steps.some((s) => !s.done));
   const schedule = p.is_flexible_schedule
     ? "Jam fleksibel"
-    : `${(p.work_start_time ?? "09:00").slice(0, 5)}–${(p.work_end_time ?? "18:00").slice(0, 5)}`;
+    : `${(p.work_start_time ?? "09:00").slice(0, 5)}–${(p.work_end_time ?? "18:00").slice(0, 5)}` +
+      parseWorkHoursOverrides(p.work_hours_overrides)
+        .map((o) => `, ${WEEKDAY_LABELS_ID[o.dow as Weekday]} ${o.start}–${o.end}`)
+        .join("");
 
   return (
     <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">

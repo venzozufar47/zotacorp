@@ -50,6 +50,7 @@ export const ADMIN_ONLY_FIELDS = [
   "is_flexible_schedule",
   "work_start_time",
   "work_end_time",
+  "work_hours_overrides",
   "grace_period_min",
   "workday_check_enabled",
   "workdays",

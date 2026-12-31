@@ -309,6 +309,7 @@ function pesananActions(db: FakeDb) {
       reverseReadyCakeSalePayments: async () => ({ ok: true }),
     },
     "@/lib/pos/sugar-levels": { isSugarLevel: () => true },
+    "@/lib/pos/cashier-schedule": { cashierDisplayName: () => "Ani" },
     "@/lib/pos/settle-lease": { settleLeaseFreeFilter },
   });
 }

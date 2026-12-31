@@ -19,6 +19,8 @@ import { EarlyArrivalPill } from "./EarlyArrivalPill";
 export type HistoryLog = AttendanceLog & {
   overtime_admin_note: string | null;
   extra_work: { kind: string }[];
+  /** Jam pulang di hari itu (bisa berbeda per hari). */
+  work_end_time: string;
 };
 
 interface Props {
@@ -30,7 +32,6 @@ interface Props {
   /** Tanggal hari ini (Jakarta): hari berjalan tanpa check-out bukan masalah. */
   today: string;
   timezone?: string;
-  workEndTime?: string;
   isFlexibleSchedule?: boolean;
   /** Nama kepala langsung; dipakai di teks supaya jelas siapa yang memutuskan. */
   leaderNames?: string[];
@@ -117,7 +118,6 @@ export function AttendanceHistory({
   nextPeriod,
   today,
   timezone,
-  workEndTime,
   isFlexibleSchedule,
   leaderNames = [],
 }: Props) {
@@ -170,7 +170,7 @@ export function AttendanceHistory({
         attendanceLogId={log.id}
         date={log.date}
         checkedInAt={log.checked_in_at}
-        workEndTime={workEndTime}
+        workEndTime={log.work_end_time}
         isFlexibleSchedule={isFlexibleSchedule}
         timezone={timezone}
         triggerLabel={c.addOut}

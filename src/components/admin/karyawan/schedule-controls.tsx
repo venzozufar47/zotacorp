@@ -11,6 +11,7 @@ import {
   WEEKDAY_LABELS_ID,
   isWorkdayFor,
   setWorkdayBit,
+  type Weekday,
 } from "@/lib/utils/workdays";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ import {
 import { toast } from "sonner";
 import type { Dictionary } from "@/lib/i18n/dictionary";
 import type { BreakWindow } from "@/lib/supabase/types";
+import type { WorkHoursOverride } from "@/lib/attendance/work-hours";
 
 /** The slice of the dictionary this component tree needs. Lets us pass
  *  a single `tu` prop to every sub-component instead of re-calling
@@ -48,6 +50,8 @@ export interface UserRow {
   work_start_time: string;
   /** HH:MM, normalized server-side. */
   work_end_time: string;
+  /** Jam khusus per hari; hari lain memakai jam di atas. */
+  work_hours_overrides: WorkHoursOverride[];
   grace_period_min: number;
   /** Opt-in: when true, check-in consults the workdays bitmask and
    *  classifies non-workday entries as `bonus` (no late penalty). */
@@ -267,6 +271,11 @@ export function ScheduleCell({
             <Clock size={12} className="text-muted-foreground" />
             {row.work_start_time} – {row.work_end_time}
           </span>
+          {row.work_hours_overrides.map((o) => (
+            <span key={o.dow} className="text-[10px] text-muted-foreground tabular-nums pl-[18px]">
+              {WEEKDAY_LABELS_ID[o.dow as Weekday]} {o.start} – {o.end}
+            </span>
+          ))}
           <span className="text-[10px] text-muted-foreground tabular-nums pl-[18px]">
             {tu.graceSuffix.replace("{n}", String(row.grace_period_min))}
           </span>
@@ -311,6 +320,9 @@ export function ScheduleEditDialog({
   const [flexible, setFlexible] = useState(row?.is_flexible_schedule ?? false);
   const [start, setStart] = useState(row?.work_start_time ?? "09:00");
   const [end, setEnd] = useState(row?.work_end_time ?? "18:00");
+  const [dayHours, setDayHours] = useState<WorkHoursOverride[]>(row?.work_hours_overrides ?? []);
+  const updateDayHours = (i: number, patch: Partial<WorkHoursOverride>) =>
+    setDayHours((ds) => ds.map((x, idx) => (idx === i ? { ...x, ...patch } : x)));
   const [grace, setGrace] = useState(row?.grace_period_min ?? 15);
   const [workdayCheckEnabled, setWorkdayCheckEnabled] = useState(row?.workday_check_enabled ?? false);
   const [workdays, setWorkdays] = useState(row?.workdays ?? 126); // Mon–Sat default
@@ -339,6 +351,10 @@ export function ScheduleEditDialog({
       }
       if (start >= end) {
         setError(tu.errEndAfterStart);
+        return;
+      }
+      if (dayHours.some((d) => !d.start || !d.end || d.start >= d.end)) {
+        setError("Jam khusus per hari: jam pulang harus setelah jam masuk.");
         return;
       }
       if (!Number.isFinite(grace) || grace < 0 || grace > 120) {
@@ -378,6 +394,7 @@ export function ScheduleEditDialog({
           // flag and don't care what these values are.
           work_start_time: start,
           work_end_time: end,
+          work_hours_overrides: dayHours,
           grace_period_min: Math.round(grace),
           workday_check_enabled: workdayCheckEnabled,
           workdays,
@@ -478,6 +495,66 @@ export function ScheduleEditDialog({
                   step={60}
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              {dayHours.map((d, i) => (
+                <div key={d.dow} className="flex items-center gap-1 sm:gap-2">
+                  <select
+                    aria-label="Hari dengan jam khusus"
+                    value={d.dow}
+                    onChange={(e) => updateDayHours(i, { dow: Number(e.target.value) })}
+                    className="h-9 rounded-lg border border-border bg-card px-2 text-sm"
+                  >
+                    {([1, 2, 3, 4, 5, 6, 0] as const)
+                      .filter((w) => w === d.dow || !dayHours.some((x) => x.dow === w))
+                      .map((w) => (
+                        <option key={w} value={w}>
+                          {WEEKDAY_LABELS_ID[w]}
+                        </option>
+                      ))}
+                  </select>
+                  <Input
+                    type="time"
+                    step={60}
+                    aria-label="Jam masuk khusus"
+                    value={d.start}
+                    onChange={(e) => updateDayHours(i, { start: e.target.value })}
+                    className="w-0 flex-1 px-1.5"
+                  />
+                  <span className="text-muted-foreground">–</span>
+                  <Input
+                    type="time"
+                    step={60}
+                    aria-label="Jam pulang khusus"
+                    value={d.end}
+                    onChange={(e) => updateDayHours(i, { end: e.target.value })}
+                    className="w-0 flex-1 px-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDayHours((ds) => ds.filter((_, idx) => idx !== i))}
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label="Hapus jam khusus"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+              {dayHours.length < 7 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDayHours((ds) => [
+                      ...ds,
+                      { dow: [6, 0, 1, 2, 3, 4, 5].find((w) => !ds.some((x) => x.dow === w))!, start, end },
+                    ])
+                  }
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  + Jam khusus hari tertentu
+                </button>
+              )}
             </div>
 
             <div className="space-y-1.5">

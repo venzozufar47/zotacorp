@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createFakeDb, type FakeDb } from "./fake-db.ts";
+import { workHoursOn } from "../attendance/work-hours.ts";
 import * as editPolicy from "../profile/edit-policy.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- mock batas modul, jalankan kode asli */
@@ -84,6 +85,7 @@ function attendanceActions(db: FakeDb, denied: string[], deferred: (() => unknow
       getCachedAttendanceSettings: async () => ({ timezone: "Asia/Jakarta" }),
     },
     "@/lib/utils/jakarta": { jakartaDateString: () => TODAY, jakartaDateMinusDays: () => "2026-11-07" },
+    "@/lib/attendance/work-hours": { workHoursOn },
     "@/lib/attendance/selfie-gate": { isSoftSelfieIssueSet: () => false },
     "@/lib/utils/workdays": { isWorkdayFor: () => true, jakartaDayOfWeek: () => 1 },
     "@/lib/whatsapp/attendance-notify": { notifyAdminAttendance: async () => {} },

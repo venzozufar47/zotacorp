@@ -40,6 +40,7 @@ import { sendPushToAdmins, sendPushToUser } from "@/lib/push/web-push";
 import { isLeaderOf, notifyLeaders } from "@/lib/leave/notify-leaders";
 import { applyLateWaiver, bonusDayAllowed, findLateLeave, waivesLate } from "@/lib/leave/late-waiver";
 import { checkoutPushGate } from "@/lib/push/checkout-gate";
+import { workHoursOn } from "@/lib/attendance/work-hours";
 import { looseDb, effectiveCheckInTime, SELFIE_SESSION_WINDOW_MS } from "@/lib/attendance/selfie-gate-db";
 // Nonaktif sementara 2026-09-12 — lihat komentar di pemanggilnya di bawah.
 // import { runSelfieAiCheck } from "@/lib/attendance/selfie-ai-check";
@@ -292,7 +293,7 @@ export async function checkIn(payload: CheckInPayload) {
   const [{ data: profile }, { data: holidayRow }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name, is_flexible_schedule, work_start_time, work_end_time, grace_period_min, workday_check_enabled, workdays, holiday_bonus_enabled")
+      .select("full_name, is_flexible_schedule, work_start_time, work_end_time, work_hours_overrides, grace_period_min, workday_check_enabled, workdays, holiday_bonus_enabled")
       .eq("id", user.id)
       .single(),
     supabase
@@ -309,11 +310,12 @@ export async function checkIn(payload: CheckInPayload) {
 
   // Waktu absen = saat selfie PERTAMA sesi ini; foto ulang tidak boleh membuat karyawan terlambat.
   const now = effectiveCheckInTime(new Date(), selfieGate.firstAttemptAt);
+  const workHours = workHoursOn(profile, today);
   const computed = profile
     ? computeCheckInStatus(
         now,
         {
-          work_start_time: profile.work_start_time,
+          work_start_time: workHours.start,
           grace_period_min: profile.grace_period_min,
           workday_check_enabled: profile.workday_check_enabled,
           workdays: profile.workdays,
@@ -348,7 +350,7 @@ export async function checkIn(payload: CheckInPayload) {
   const is_early_arrival =
     !!profile &&
     !profile.is_flexible_schedule &&
-    isEarlyArrival(now, profile.work_start_time, timezone);
+    isEarlyArrival(now, workHours.start, timezone);
 
   // Re-check-in path: existing row was already checked out today. Reset
   // checkout + overtime fields so the new check-in is the canonical
@@ -1096,12 +1098,13 @@ export async function checkOut(payload?: CheckOutPayload) {
   const { data: profile } = await supabase
     .from("profiles")
     .select(
-      "full_name, is_flexible_schedule, work_start_time, work_end_time, break_enabled, break_windows, business_unit, job_role"
+      "full_name, is_flexible_schedule, work_start_time, work_end_time, work_hours_overrides, break_enabled, break_windows, business_unit, job_role"
     )
     .eq("id", user.id)
     .single();
   const settings = await getCachedAttendanceSettings();
   const timezone = settings?.timezone ?? "Asia/Jakarta";
+  const workHours = workHoursOn(profile, today);
 
   // Waktu server saat gate pertama dibuka, bukan waktu selesai verifikasi.
   const now = pushCheck.attemptedAt ? new Date(pushCheck.attemptedAt) : new Date();
@@ -1117,8 +1120,8 @@ export async function checkOut(payload?: CheckOutPayload) {
     try {
       effectiveEndDate = getEffectiveWorkEnd(
         new Date(existing.checked_in_at),
-        profile?.work_start_time ?? "09:00",
-        profile?.work_end_time ?? "18:00",
+        workHours.start,
+        workHours.end,
         timezone,
         false
       );
@@ -1235,8 +1238,8 @@ export async function checkOut(payload?: CheckOutPayload) {
       checkedInAt: new Date(existing.checked_in_at),
       checkedOutAt: checkoutInstant,
       totalBreakMinutes: existing.total_break_minutes ?? 0,
-      workStartTime: profile?.work_start_time ?? "09:00",
-      workEndTime: profile?.work_end_time ?? "18:00",
+      workStartTime: workHours.start,
+      workEndTime: workHours.end,
       breakWindows: profile?.break_enabled
         ? parseBreakWindows(profile.break_windows)
         : [],
@@ -1666,10 +1669,11 @@ export async function lateCheckout(payload: LateCheckoutPayload) {
   const { data: profile } = await supabase
     .from("profiles")
     .select(
-      "is_flexible_schedule, work_start_time, work_end_time, break_enabled, break_windows"
+      "is_flexible_schedule, work_start_time, work_end_time, work_hours_overrides, break_enabled, break_windows"
     )
     .eq("id", user.id)
     .single();
+  const workHours = workHoursOn(profile, log.date);
 
   // Sama dengan `checkOut`: lembur = kerja bersih di atas standar bersih
   // harian (pure duration, tahan timezone — tak perlu shift wall-clock).
@@ -1679,8 +1683,8 @@ export async function lateCheckout(payload: LateCheckoutPayload) {
       checkedInAt: checkinDate,
       checkedOutAt: checkoutDate,
       totalBreakMinutes: log.total_break_minutes ?? 0,
-      workStartTime: profile?.work_start_time ?? "09:00",
-      workEndTime: profile?.work_end_time ?? "18:00",
+      workStartTime: workHours.start,
+      workEndTime: workHours.end,
       breakWindows: profile?.break_enabled
         ? parseBreakWindows(profile.break_windows)
         : [],
@@ -2126,7 +2130,7 @@ export async function getLiveAttendanceToday(): Promise<LiveAttendanceSnapshot> 
     supabase
       .from("profiles")
       .select(
-        "id, full_name, avatar_url, avatar_seed, position, business_unit, work_start_time, is_flexible_schedule, is_active, payslip_excluded"
+        "id, full_name, avatar_url, avatar_seed, position, business_unit, work_start_time, work_hours_overrides, is_flexible_schedule, is_active, payslip_excluded"
       )
       .neq("role", "investor")
       .eq("is_active", true)
@@ -2168,7 +2172,7 @@ export async function getLiveAttendanceToday(): Promise<LiveAttendanceSnapshot> 
     const log = logByUser.get(e.id);
     const scheduledStart = e.is_flexible_schedule
       ? null
-      : parseHourFloat(e.work_start_time);
+      : parseHourFloat(workHoursOn(e, todayIso).start);
     let status: LiveAttendanceRow["status"];
     if (log) {
       if (log.checked_out_at) status = "done";
@@ -2246,7 +2250,7 @@ export async function setLogWorkdayClassification(
   const supabase = await createClient();
   const { data: log } = await supabase
     .from("attendance_logs")
-    .select("id, user_id, checked_in_at, status, late_minutes")
+    .select("id, user_id, date, checked_in_at, status, late_minutes")
     .eq("id", logId)
     .maybeSingle();
   if (!log) return { error: "Log tidak ditemukan." };
@@ -2298,7 +2302,7 @@ export async function setLogWorkdayClassification(
     const { data: profile } = await supabase
       .from("profiles")
       .select(
-        "is_flexible_schedule, work_start_time, grace_period_min, workday_check_enabled, workdays"
+        "is_flexible_schedule, work_start_time, work_hours_overrides, grace_period_min, workday_check_enabled, workdays"
       )
       .eq("id", log.user_id)
       .maybeSingle();
@@ -2308,7 +2312,7 @@ export async function setLogWorkdayClassification(
       ? computeCheckInStatus(
           new Date(log.checked_in_at),
           {
-            work_start_time: profile.work_start_time,
+            work_start_time: workHoursOn(profile, log.date).start,
             grace_period_min: profile.grace_period_min,
             workday_check_enabled: profile.workday_check_enabled,
             workdays: profile.workdays,

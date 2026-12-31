@@ -8152,6 +8152,7 @@ export type Database = {
           birthday_last_greeted: string | null
           break_enabled: boolean
           break_windows: Json
+          work_hours_overrides: Json
           business_unit: string | null
           created_at: string
           current_city: string | null
@@ -8213,6 +8214,7 @@ export type Database = {
           birthday_last_greeted?: string | null
           break_enabled?: boolean
           break_windows?: Json
+          work_hours_overrides?: Json
           business_unit?: string | null
           created_at?: string
           current_city?: string | null
@@ -8274,6 +8276,7 @@ export type Database = {
           birthday_last_greeted?: string | null
           break_enabled?: boolean
           break_windows?: Json
+          work_hours_overrides?: Json
           business_unit?: string | null
           created_at?: string
           current_city?: string | null

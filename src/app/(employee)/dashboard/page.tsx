@@ -86,6 +86,8 @@ import { hasAnsweredMonthlyPulse } from "@/lib/actions/pulse-survey.actions";
 import { Wallet as BonusIcon } from "lucide-react";
 import { countPendingSopAcknowledgments } from "@/lib/actions/sop-documents.actions";
 import { BookCheck as SopIcon } from "lucide-react";
+import { workHoursOn } from "@/lib/attendance/work-hours";
+import { jakartaDateString } from "@/lib/utils/jakarta";
 
 const PROFILE_SECTIONS: { title: string; keys: string[] }[] = [
   {
@@ -243,6 +245,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
 
   if (profile?.role === "admin") redirect("/admin/attendance");
 
+  const workHoursToday = profile ? workHoursOn(profile, jakartaDateString(new Date())) : null;
   const firstName = profile?.full_name?.split(" ")[0] ?? "there";
   const today = format(new Date(), "EEEE, d MMMM", {
     locale: lang === "id" ? idLocale : undefined,
@@ -340,11 +343,10 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
       {/* Hari lewat dengan sign in tapi belum sign out — memotong gaji
           prorata dan mengunci konfirmasi slip, jadi ditaruh tinggi. */}
       <MissedCheckoutCard
-        items={missedCheckouts}
+        items={missedCheckouts.map((m) => ({ ...m, workEndTime: workHoursOn(profile, m.date).end }))}
         affectsPay={attendanceAffectsPay(
           payslipBasisRes.data?.calculation_basis
         )}
-        workEndTime={profile?.work_end_time ?? undefined}
         isFlexibleSchedule={profile?.is_flexible_schedule ?? false}
         timezone={settings?.timezone ?? undefined}
       />
@@ -519,8 +521,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
             todayLog={todayLog}
             settings={settings}
             isFlexible={profile?.is_flexible_schedule ?? false}
-            workStartTime={profile?.work_start_time ?? null}
-            workEndTime={profile?.work_end_time ?? null}
+            workStartTime={workHoursToday?.start ?? null}
+            workEndTime={workHoursToday?.end ?? null}
             breakEnabled={profile?.break_enabled ?? false}
             breakWindows={parseBreakWindows(profile?.break_windows)}
             breakLogs={(breakLogsRes.data ?? []) as AttendanceBreakLog[]}

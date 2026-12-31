@@ -24,15 +24,14 @@ function dayLabel(ymd: string): string {
 export function MissedCheckoutCard({
   items,
   affectsPay,
-  workEndTime,
   isFlexibleSchedule,
   timezone,
 }: {
-  items: MissedCheckout[];
+  /** `workEndTime` = jam pulang di hari itu (bisa berbeda per hari). */
+  items: (MissedCheckout & { workEndTime: string })[];
   /** Basis gaji memakai kehadiran? Kalau tidak (flat/deliverables), hari
    *  tanpa sign out tidak mengubah nominal — jangan menakut-nakuti. */
   affectsPay: boolean;
-  workEndTime?: string;
   isFlexibleSchedule?: boolean;
   timezone?: string;
 }) {
@@ -84,7 +83,7 @@ export function MissedCheckoutCard({
               attendanceLogId={it.id}
               date={it.date}
               checkedInAt={it.checkedInAt}
-              workEndTime={workEndTime}
+              workEndTime={it.workEndTime}
               isFlexibleSchedule={isFlexibleSchedule}
               timezone={timezone}
               triggerLabel="Isi sign out"

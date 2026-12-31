@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/actions/_supabase-admin";
 import type { Database } from "@/lib/supabase/types";
 import { isProfileComplete } from "@/lib/profile/completion";
+import { parseWorkHoursOverrides } from "@/lib/attendance/work-hours";
 import { parseBreakWindows } from "@/lib/utils/break-windows";
 import type { UserRow } from "@/components/admin/karyawan/schedule-controls";
 import {
@@ -37,6 +38,7 @@ export function toUserRow(p: ProfileRow, locationIds: string[]): UserRow {
     is_flexible_schedule: p.is_flexible_schedule ?? false,
     work_start_time: toHHMM(p.work_start_time) ?? "09:00",
     work_end_time: toHHMM(p.work_end_time) ?? "18:00",
+    work_hours_overrides: parseWorkHoursOverrides(p.work_hours_overrides),
     grace_period_min: p.grace_period_min ?? 15,
     workday_check_enabled: p.workday_check_enabled ?? false,
     workdays: p.workdays ?? 126,
