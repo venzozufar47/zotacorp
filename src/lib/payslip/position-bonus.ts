@@ -11,6 +11,10 @@ const POSITION_FIXED_BONUS: Record<string, { amount: number; note: string }> = {
     amount: 1_000_000,
     note: "Bonus tetap posisi KOL & Performance Marketing",
   },
+  "Manager Yeobo Space": {
+    amount: 900_000,
+    note: "Bonus tetap posisi Manager Yeobo Space",
+  },
 };
 
 export function positionBonusFor(position: string | null | undefined) {
